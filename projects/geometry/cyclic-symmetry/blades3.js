@@ -2,7 +2,7 @@
  * ============================================================================
  * C1 Asymmetric / Offset Blade Array — Kinetic Sculpture (David C. Roy Inspired)
  * ============================================================================
- * Version: 2026.12.15.17.05.00
+ * Version: 2026.12.15.17.08.00
  *
  * Description:
  *   Flat-graphic, bold optical moire kinetic sculpture implementing C1 Global
@@ -27,6 +27,7 @@
  *   [N]       Cycle number of ribs per fan cluster (3, 5, 7, 9)
  *   [T]       Cycle blade thickness scale (BLADE_THICKNESS_SCALE)
  *   [F]       Toggle blade taper direction (squared outside vs. squared inside)
+ *   [U]       Toggle 12 o'clock orientation lock (LOCK_TOP_ORIENTATION)
  *   [R]       Reset layer angles and spring simulation state
  *
  * Contents:
@@ -147,6 +148,8 @@ const CONFIG = {
   ACTIVE_LAYER_COUNT: 2,            // default: 2 (1..5 layers enabled; cycled with [L])
   SYMMETRY_AXIS_DEG: -90,           // default: -90 (vertical 12-to-6 bilateral reflection axis)
   SHOW_SYMMETRY_AXIS: false,        // default: false (optional hairline vertical axis guide)
+  LOCK_TOP_ORIENTATION: false,      // default: false (true = keep shapes oriented at 12 o'clock)
+  LOCK_TOP_SWAY_DEG: 28,            // default: 28 (max +/- sway around 12 o'clock when locked)
 
   // --- Sculptural Layers (C1 Global Asymmetry — Directional Fan / Crescent Clusters) ---
   // Available bladeShape values:
@@ -643,10 +646,21 @@ function draw() {
 // 5. Motion Dynamics Engine (constant, oscillate, spring)
 // ============================================================================
 function updateLayerMotions(dt) {
+  const axisRad = radians(CONFIG.SYMMETRY_AXIS_DEG);
+  const topSwayRad = radians(CONFIG.LOCK_TOP_SWAY_DEG);
+
   for (let i = 0; i < CONFIG.LAYERS.length; i++) {
     const cfg = CONFIG.LAYERS[i];
     const st = layerStates[i];
     if (!cfg.enabled) continue;
+
+    if (CONFIG.LOCK_TOP_ORIENTATION) {
+      // Keep fan clusters oriented upward at 12 o'clock with smooth opposing sway
+      const swayRate = Math.max(0.15, cfg.speed * 1.4);
+      const sway = Math.sin(simTimeSec * swayRate);
+      st.angle = axisRad + cfg.direction * topSwayRad * sway;
+      continue;
+    }
 
     if (CONFIG.MOTION_MODE === 'constant') {
       st.angle += cfg.direction * cfg.speed * dt;
@@ -1482,6 +1496,9 @@ function keyPressed() {
   } else if (key === 'f' || key === 'F') {
     CONFIG.BLADE_THICK_OUTSIDE = !CONFIG.BLADE_THICK_OUTSIDE;
     logState();
+  } else if (key === 'u' || key === 'U') {
+    CONFIG.LOCK_TOP_ORIENTATION = !CONFIG.LOCK_TOP_ORIENTATION;
+    logState();
   } else if (key === 'r' || key === 'R') {
     randomSeed(CONFIG.GLOBAL_SEED);
     noiseSeed(CONFIG.GLOBAL_SEED);
@@ -1496,13 +1513,13 @@ function logState() {
   const fans = activeLayers.map((l) => `${l.fanProgression}(${l.bladesPerGroup})`).join(', ');
   const layerOps = activeLayers.map((l) => l.booleanOp).join('→');
   console.log(
-    `[C1Asymmetry] Layers=${CONFIG.ACTIVE_LAYER_COUNT}/${CONFIG.LAYERS.length} | Engine=${CONFIG.BOOLEAN_ENGINE} | GlobalOp=${CONFIG.GLOBAL_BOOLEAN_OP} | LayerOps=[${layerOps}] | Blend=${CONFIG.GLOBAL_BLEND_MODE} | Motion=${CONFIG.MOTION_MODE} | Palette=${CONFIG.PALETTE_INDEX} (${PALETTE_NAMES[CONFIG.PALETTE_INDEX]}) | Invert=${CONFIG.INVERT_BG} | Thickness=${CONFIG.BLADE_THICKNESS_SCALE} | Taper=${CONFIG.BLADE_THICK_OUTSIDE ? 'outside' : 'inside'} | Fans=[${fans}] | Shapes=[${shapes}]`
+    `[C1Asymmetry] Layers=${CONFIG.ACTIVE_LAYER_COUNT}/${CONFIG.LAYERS.length} | Engine=${CONFIG.BOOLEAN_ENGINE} | GlobalOp=${CONFIG.GLOBAL_BOOLEAN_OP} | LayerOps=[${layerOps}] | Blend=${CONFIG.GLOBAL_BLEND_MODE} | Motion=${CONFIG.MOTION_MODE} | LockTop=${CONFIG.LOCK_TOP_ORIENTATION} | Palette=${CONFIG.PALETTE_INDEX} (${PALETTE_NAMES[CONFIG.PALETTE_INDEX]}) | Invert=${CONFIG.INVERT_BG} | Thickness=${CONFIG.BLADE_THICKNESS_SCALE} | Taper=${CONFIG.BLADE_THICK_OUTSIDE ? 'outside' : 'inside'} | Fans=[${fans}] | Shapes=[${shapes}]`
   );
 }
 
 function logControlsToConsole() {
   console.log(
-    'C1 Asymmetry Controls: [Space] Save JSON | [O] Load JSON | [K] Pause | [1/2/3] Boolean Engine (global/per_layer/blend) | [B] Cycle Op/Recipe/Blend | [M] Motion Mode | [P] Palette | [I] Invert Colors | [S] Shape Preset | [A] Fan Arrangement | [L] Layer Count | [N] Blades/Group (3,5,7,9) | [T] Blade Thickness | [F] Flip Taper (In/Out) | [R] Reset'
+    'C1 Asymmetry Controls: [Space] Save JSON | [O] Load JSON | [K] Pause | [1/2/3] Boolean Engine (global/per_layer/blend) | [B] Cycle Op/Recipe/Blend | [M] Motion Mode | [P] Palette | [I] Invert Colors | [S] Shape Preset | [A] Fan Arrangement | [L] Layer Count | [N] Blades/Group (3,5,7,9) | [T] Blade Thickness | [F] Flip Taper (In/Out) | [U] 12 o\'clock Lock | [R] Reset'
   );
   logState();
 }
