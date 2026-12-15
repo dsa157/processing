@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cyclic Symmetry — Kinetic Sculpture (p5.js)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      min-height: 100%;
+      background-color: #111111;
+      color: #cccccc;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Mono", Menlo, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 20px;
+    }
+
+    main {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas {
+      display: block;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    .shortcuts {
+      max-width: 800px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 14px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #9a9a9a;
+    }
+
+    .shortcuts span {
+      white-space: nowrap;
+    }
+
+    .shortcuts kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      margin-right: 4px;
+      font-family: inherit;
+      font-size: 11px;
+      color: #f0f0f0;
+      background-color: #242424;
+      border: 1px solid #3c3c3c;
+      border-radius: 4px;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
+  <script src="blades2.js"></script>
+</head>
+
+<body>
+  <main id="sketch-holder"></main>
+  <aside class="shortcuts" aria-label="Keyboard shortcuts">
+    <span><kbd>Space</kbd>Pause</span>
+    <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Boolean Engine</span>
+    <span><kbd>B</kbd>Boolean Op / Blend</span>
+    <span><kbd>M</kbd>Motion Mode</span>
+    <span><kbd>P</kbd>Palette</span>
+    <span><kbd>I</kbd>Invert Colors</span>
+    <span><kbd>S</kbd>Blade Shapes</span>
+    <span><kbd>A</kbd>Group Arrangement</span>
+    <span><kbd>L</kbd>Layers (1–5)</span>
+    <span><kbd>N</kbd>Blades / Group (3,5,7,9)</span>
+    <span><kbd>T</kbd>Blade Thickness</span>
+    <span><kbd>F</kbd>Thick In / Out</span>
+    <span><kbd>R</kbd>Reset</span>
+  </aside>
+</body>
+
+</html>

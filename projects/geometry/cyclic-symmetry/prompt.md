@@ -1,0 +1,5 @@
+create a p5js script that demonstrates cyclic symmetry in the style of David C Roy's beautiful kinetic sculptures: https://www.google.com/search?num=10&sa=X&sca_esv=a4206e93fab80bb8&rlz=1C5CHFA_enMX842US843&sxsrf=AKL5yDgg5dZTJ17wVJw6gKVBJx0W68bQFw:1797321402182&udm=2&fbs=ACAhTvwdifjn2dKXmjtOfBxVFl_koHVe5RLSnJlTH2QYaq_YVWJKALjCNlIJviHEZmQkH1v0iYpCrBG8JThOi_XJE2meXaLBrW8PZFWZap597SgWOlv7x0KQ2ogs7b9HplIgrmlk771bPmmI_k56awidjfB46clV66G9BWlElUkjjS9z4g87B166L_PsG3K7abqGG49nZrQWVEDe94yUskZ7YoSOQvt6bg&q=david+c+roy+kinetic+sculptures&ved=2ahUKEwiQ_eT999SYAxUt4zgGHR1JLiEQtKgLegQIERAB&biw=1484&bih=769&dpr=2#sv=CAMSXhoyKhBlLU1mTDdCNHo3dzU2RWtNMg5NZkw3QjR6N3c1NkVrTToOWnU5eE5GWFVpYWpLcE0gBCokCg45MXFHLUZIZlhBQjlmTRIQZS1NZkw3QjR6N3c1NkVrTRgAMAEYByCC__-oBUoIEAIYASACKAE
+
+add parameters for the blade shapes, number of blades, number of layers, direction of each layer, speed of each layer, etc. add parameters for the boolean logic that will affect the intersections of the layers, etc
+
+ask me any relevant questions. save this prompt as prompt.md
