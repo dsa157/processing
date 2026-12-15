@@ -2,7 +2,7 @@
  * ============================================================================
  * C1 Asymmetric S-Curve, Lightning & Right-Angle Blades (David C. Roy Inspired)
  * ============================================================================
- * Version: 2026.12.15.17.23.00
+ * Version: 2026.12.15.17.40.00
  *
  * Description:
  *   Flat-graphic, bold optical moire kinetic sculpture implementing C1 Global
@@ -28,6 +28,7 @@
  *   [T]       Cycle blade thickness scale (BLADE_THICKNESS_SCALE)
  *   [F]       Toggle blade taper direction (squared outside vs. squared inside)
  *   [U]       Toggle 12 o'clock orientation lock (LOCK_TOP_ORIENTATION)
+ *   [H]       Toggle on-canvas keyboard shortcuts overlay
  *   [R]       Reset layer angles and spring simulation state
  *
  * Contents:
@@ -408,6 +409,7 @@ let activeBladesPerGroupIndex = 3;
 let activePerLayerRecipeIndex = 0;
 let jsonSaveCounter = 0;
 let presetFileInput = null;
+let showHelpOverlay = false;
 
 let layerStates = [];
 let layerBuffers = [];
@@ -445,7 +447,6 @@ function setup() {
   applyActiveLayerCount();
   initLayerStates();
   initPresetFileInput();
-  logControlsToConsole();
 }
 
 function initPresetFileInput() {
@@ -495,7 +496,6 @@ function saveParametersToJson() {
   };
 
   saveJSON(payload, filename);
-  console.log(`[C1Asymmetry] Saved parameters to ${filename}`);
 }
 
 function applyLoadedParameters(data, filename) {
@@ -538,8 +538,6 @@ function applyLoadedParameters(data, filename) {
 
   applyActiveLayerCount();
   initLayerStates();
-  console.log(`[C1Asymmetry] Loaded parameters from ${filename}`);
-  logState();
 }
 
 function applyActiveLayerCount() {
@@ -630,6 +628,9 @@ function draw() {
   }
   if (CONFIG.SHOW_HUB) {
     drawCentralHub(bgHex);
+  }
+  if (showHelpOverlay) {
+    drawHelpOverlay();
   }
 
   // Frame Export Handling (strictly adheres to creative-coding rule)
@@ -1096,8 +1097,8 @@ function drawBladeShape(pg, cfg, rIn, rOut, sectorAngle, curveRad) {
  */
 function getSquareTaperProfile(t, basePower) {
   const u = CONFIG.BLADE_THICK_OUTSIDE ? t : 1.0 - t;
-  const exp = Math.max(0.25, basePower * (0.5 + constrain(CONFIG.RADIAL_TAPER_STRENGTH, 0, 1)));
-  return Math.pow(u, exp);
+  const taperExp = Math.max(0.25, basePower * (0.5 + constrain(CONFIG.RADIAL_TAPER_STRENGTH, 0, 1)));
+  return Math.pow(u, taperExp);
 }
 
 /**
@@ -1345,9 +1346,9 @@ function drawLightningBlade(pg, rIn, rOut, halfAng, curveRad) {
  * 10. Right Angle — Crisp orthogonal 90-degree stepped architectural blade
  */
 function drawRightAngleBlade(pg, rIn, rOut, halfAng, curveRad) {
-  const sign = curveRad >= 0 ? 1 : -1;
+  const curveSign = curveRad >= 0 ? 1 : -1;
   const len = rOut - rIn;
-  const stepY = sign * Math.min(len * 0.28, rOut * Math.abs(curveRad) * 0.35);
+  const stepY = curveSign * Math.min(len * 0.28, rOut * Math.abs(curveRad) * 0.35);
 
   // Orthogonal centerline waypoints in local blade (x = radial, y = tangential) coordinates
   const pts = [
@@ -1432,6 +1433,65 @@ function drawOuterRing() {
   stroke(getPaletteHex(4));
   strokeWeight(CONFIG.OUTER_RING_WEIGHT);
   circle(0, 0, sculptureRadius * 2);
+  pop();
+}
+
+function drawHelpOverlay() {
+  const rows = [
+    ['Space', 'Save parameters to new JSON'],
+    ['O', 'Load saved JSON file'],
+    ['K', 'Pause / Resume'],
+    ['1 / 2 / 3', 'Boolean Engine (global / per-layer / blend)'],
+    ['B', 'Cycle Boolean Op / Recipe / Blend'],
+    ['M', 'Cycle Motion Mode (constant / oscillate / spring)'],
+    ['P', 'Cycle Color Palette (0-6)'],
+    ['I', 'Invert Colors (BG + blades)'],
+    ['S', 'Cycle Blade Shape Presets'],
+    ['A', 'Cycle Fan Arrangement Presets'],
+    ['L', 'Cycle Active Layers (1-5)'],
+    ['N', 'Cycle Blades / Group (3, 5, 7, 9)'],
+    ['T', 'Cycle Blade Thickness'],
+    ['F', 'Toggle Taper (squared in / out)'],
+    ['U', 'Toggle 12 o\'clock Lock'],
+    ['R', 'Reset Angles & Simulation'],
+    ['H', 'Show / Hide Shortcuts'],
+  ];
+
+  const cardW = Math.min(canvasW - 48, 460);
+  const lineH = 22;
+  const padX = 24;
+  const padY = 22;
+  const titleH = 32;
+  const cardH = padY * 2 + titleH + rows.length * lineH;
+  const x0 = (canvasW - cardW) * 0.5;
+  const y0 = (canvasH - cardH) * 0.5;
+
+  push();
+  noStroke();
+  fill(14, 14, 18, 228);
+  rect(x0, y0, cardW, cardH, 10);
+
+  stroke(255, 255, 255, 40);
+  strokeWeight(1);
+  noFill();
+  rect(x0, y0, cardW, cardH, 10);
+
+  noStroke();
+  textFont('monospace');
+  textAlign(LEFT, TOP);
+
+  fill(255);
+  textSize(14);
+  text('KEYBOARD SHORTCUTS  (press H to close)', x0 + padX, y0 + padY);
+
+  textSize(12);
+  for (let i = 0; i < rows.length; i++) {
+    const ry = y0 + padY + titleH + i * lineH;
+    fill(140, 220, 255);
+    text(rows[i][0], x0 + padX, ry);
+    fill(230);
+    text(rows[i][1], x0 + padX + 92, ry);
+  }
   pop();
 }
 
@@ -1601,6 +1661,8 @@ function keyPressed() {
   } else if (key === 'u' || key === 'U') {
     CONFIG.LOCK_TOP_ORIENTATION = !CONFIG.LOCK_TOP_ORIENTATION;
     logState();
+  } else if (key === 'h' || key === 'H') {
+    showHelpOverlay = !showHelpOverlay;
   } else if (key === 'r' || key === 'R') {
     randomSeed(CONFIG.GLOBAL_SEED);
     noiseSeed(CONFIG.GLOBAL_SEED);
@@ -1610,18 +1672,5 @@ function keyPressed() {
 }
 
 function logState() {
-  const activeLayers = CONFIG.LAYERS.filter((l) => l.enabled);
-  const shapes = activeLayers.map((l) => l.bladeShape).join(', ');
-  const fans = activeLayers.map((l) => `${l.fanProgression}(${l.bladesPerGroup})`).join(', ');
-  const layerOps = activeLayers.map((l) => l.booleanOp).join('→');
-  console.log(
-    `[C1Asymmetry] Layers=${CONFIG.ACTIVE_LAYER_COUNT}/${CONFIG.LAYERS.length} | Engine=${CONFIG.BOOLEAN_ENGINE} | GlobalOp=${CONFIG.GLOBAL_BOOLEAN_OP} | LayerOps=[${layerOps}] | Blend=${CONFIG.GLOBAL_BLEND_MODE} | Motion=${CONFIG.MOTION_MODE} | LockTop=${CONFIG.LOCK_TOP_ORIENTATION} | Palette=${CONFIG.PALETTE_INDEX} (${PALETTE_NAMES[CONFIG.PALETTE_INDEX]}) | Invert=${CONFIG.INVERT_BG} | Thickness=${CONFIG.BLADE_THICKNESS_SCALE} | Taper=${CONFIG.BLADE_THICK_OUTSIDE ? 'outside' : 'inside'} | Fans=[${fans}] | Shapes=[${shapes}]`
-  );
-}
-
-function logControlsToConsole() {
-  console.log(
-    'C1 Asymmetry Controls: [Space] Save JSON | [O] Load JSON | [K] Pause | [1/2/3] Boolean Engine (global/per_layer/blend) | [B] Cycle Op/Recipe/Blend | [M] Motion Mode | [P] Palette | [I] Invert Colors | [S] Shape Preset | [A] Fan Arrangement | [L] Layer Count | [N] Blades/Group (3,5,7,9) | [T] Blade Thickness | [F] Flip Taper (In/Out) | [U] 12 o\'clock Lock | [R] Reset'
-  );
-  logState();
+  // Console output disabled so OpenProcessing does not auto-open the console drawer.
 }
