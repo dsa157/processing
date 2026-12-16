@@ -1,5 +1,5 @@
 /*
- * DLA Coral Aggregate — A Million of Something
+ * Genuary 2025 - Day 8: DLA Coral Aggregate — A Million of Something
  * Grows a Diffusion-Limited Aggregation (DLA) coral cluster by releasing
  * 1,000,000 random-walk particles onto a spatial grid until they stick to a
  * central seed or existing branches, with color and value graded by arrival order.
