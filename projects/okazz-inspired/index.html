@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brainstorm 1 — p5.js Generative Sketches</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #141416;
+      color: #e4e4e7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    label {
+      font-size: 13px;
+      color: #a1a1aa;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    select {
+      background: #27272a;
+      color: #f4f4f5;
+      border: 1px solid #3f3f46;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    select:focus {
+      outline: 2px solid #6366f1;
+    }
+    .hint {
+      font-size: 12px;
+      color: #71717a;
+    }
+    main {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex: 1;
+    }
+    canvas {
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+      border-radius: 4px;
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.2/p5.min.js"></script>
+</head>
+<body>
+  <header>
+    <label for="sketch-select">Sketch:</label>
+    <select id="sketch-select"></select>
+    <span class="hint">Click canvas to cycle palettes</span>
+  </header>
+  <main id="canvas-container"></main>
+  <script>
+    const SKETCHES = [
+      { file: "sketch1-3-orbital-punctuation-automata.js", label: "1-3. Orbital Punctuation Automata" },
+      { file: "sketch1-4-concentric-arc-interference.js", label: "1-4. Concentric Arc Interference" },
+      { file: "sketch1-6-reaction-diffusion-cages.js", label: "1-6. Reaction-Diffusion Cages" },
+      { file: "sketch1-7-sliced-voronoi-fossils.js", label: "1-7. Sliced Voronoi Fossils" },
+      { file: "sketch1-8-fourier-epicycle-notation.js", label: "1-8. Fourier Epicycle Notation" },
+      { file: "sketch1-13-truchet-arc-labyrinth.js", label: "1-13. Truchet Arc Labyrinth" },
+      { file: "sketch1-14-sdf-shadows.js", label: "1-14. Signed Distance Field Shadows" },
+      { file: "sketch1-17-harmonic-pendulum-lattices.js", label: "1-17. Harmonic Pendulum Lattices" },
+      { file: "sketch1-19-phyllotaxis-orthogonal-interference.js", label: "1-19. Phyllotaxis & Orthogonal Interference" },
+      { file: "sketch1-22-stochastic-halftone-bridges.js", label: "1-22. Stochastic Halftone & Line Crossings" },
+      { file: "sketch1-23-shattered-symmetry-kaleidoscope.js", label: "1-23. Shattered Symmetry Kaleidoscope" },
+      { file: "sketch1-25-temporal-trail-palimpsest.js", label: "1-25. Temporal Trail Palimpsest" },
+      { file: "sketch2-1-hookes-law-ink-loom.js", label: "2-1. Hooke's Law Ink Loom" },
+      { file: "sketch2-2-escapement-wheel-moire.js", label: "2-2. Escapement Wheel Moiré" },
+      { file: "sketch2-3-spanning-tree-acoustic-chambers.js", label: "2-3. Spanning-Tree Acoustic Chambers" },
+      { file: "sketch2-4-coupled-pendulum-sumi.js", label: "2-4. Coupled Pendulum Sumi-e" },
+      { file: "sketch2-6-four-bar-linkage-calligraphy.js", label: "2-6. Four-Bar Linkage Calligraphy" },
+      { file: "sketch2-8-mezzotint-harmonic-dampers.js", label: "2-8. Mezzotint Harmonic Dampers" },
+      { file: "sketch2-9-slit-scan-door-sweeps.js", label: "2-9. Slit-Scan Door Sweeps" },
+      { file: "sketch2-10-convex-hull-tension-struts.js", label: "2-10. Convex-Hull Tension Struts" },
+      { file: "sketch2-11-planar-dual-gear-train.js", label: "2-11. Planar Dual Gear Train" },
+      { file: "sketch2-17-verlet-chain-curtains.js", label: "2-17. Verlet Chain Curtains" },
+      { file: "sketch2-19-hilbert-pipe-organ.js", label: "2-19. Hilbert Pipe Organ" },
+      { file: "sketch2-22-phase-locked-metronome-grid.js", label: "2-22. Phase-Locked Metronome Grid" },
+      { file: "sketch2-23-archimedean-screw-relief.js", label: "2-23. Archimedean Screw Relief" },
+      { file: "sketch2-25-isometric-automaton-clockwork.js", label: "2-25. Isometric Automaton Clockwork" }
+    ];
+
+    const params = new URLSearchParams(window.location.search);
+    const currentFile = params.get("sketch") || SKETCHES[0].file;
+    const selectEl = document.getElementById("sketch-select");
+
+    SKETCHES.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.file;
+      opt.textContent = s.label;
+      if (s.file === currentFile) opt.selected = true;
+      selectEl.appendChild(opt);
+    });
+
+    selectEl.addEventListener("change", (e) => {
+      const next = e.target.value;
+      window.location.search = "?sketch=" + encodeURIComponent(next);
+    });
+
+    const scriptEl = document.createElement("script");
+    scriptEl.src = currentFile + "?v=" + Date.now();
+    document.body.appendChild(scriptEl);
+  </script>
+</body>
+</html>
