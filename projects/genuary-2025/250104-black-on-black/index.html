@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Black on Black — p5.js Sketches</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #050505;
+      color: #b0b0b0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+    header {
+      width: 100%;
+      padding: 10px 16px;
+      background: #0c0c0c;
+      border-bottom: 1px solid #1e1e1e;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      font-size: 13px;
+    }
+    select {
+      background: #141414;
+      color: #d8d8d8;
+      border: 1px solid #2c2c2c;
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 12px;
+    }
+    canvas {
+      display: block;
+      box-shadow: 0 0 24px rgba(0, 0, 0, 0.9);
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.1/p5.min.js"></script>
+</head>
+<body>
+  <header>
+    <label for="sketchSelect">Sketch:</label>
+    <select id="sketchSelect"></select>
+  </header>
+  <main id="canvas-container"></main>
+  <script>
+    const SKETCHES = [
+      { file: "sketch1-1-outrenoir-specular-ridges.js", label: "1-1. Outrenoir Specular Ridges" },
+      { file: "sketch1-2-sub-perceptual-reinhardt-grid.js", label: "1-2. Sub-Perceptual Reinhardt Grid" },
+      { file: "sketch1-3-velvet-lacquer-voronoi.js", label: "1-3. Velvet vs. Lacquer Voronoi Relief" },
+      { file: "sketch1-4-moire-interference-striations.js", label: "1-4. Moire Interference Striations" },
+      { file: "sketch1-5-obsidian-differential-growth.js", label: "1-5. Incised Obsidian Differential Growth" },
+      { file: "sketch1-6-reaction-diffusion-bas-relief.js", label: "1-6. Reaction-Diffusion Bas-Relief" },
+      { file: "sketch1-7-nevelson-assemblage.js", label: "1-7. Monochrome Nevelson Assemblage" },
+      { file: "sketch1-8-curl-noise-graphite.js", label: "1-8. Curl-Noise Graphite Currents" },
+      { file: "sketch1-9-charcoal-soot-attractor.js", label: "1-9. Charcoal-on-Soot Stipple Attractor" },
+      { file: "sketch1-10-black-glass-caustics.js", label: "1-10. Black Glass Caustics" },
+      { file: "sketch1-11-kuro-urushi-crackle.js", label: "1-11. Kuro-Urushi Lacquer Crackle" },
+      { file: "sketch1-12-chladni-matte-carbon.js", label: "1-12. Acoustic Standing Waves on Matte Carbon" },
+      { file: "sketch1-13-lsystem-shadow-canopy.js", label: "1-13. L-System Shadow Canopy" },
+      { file: "sketch1-14-truchet-slate-interlock.js", label: "1-14. Truchet Slate Interlock" },
+      { file: "sketch1-15-cellular-automata-ember.js", label: "1-15. Cellular Automata Ember Decay" },
+      { file: "sketch1-16-hilbert-woven-silk.js", label: "1-16. Hilbert-Curve Woven Silk" },
+      { file: "sketch1-17-sdf-obsidian-monoliths.js", label: "1-17. Signed Distance Field Obsidian Monoliths" },
+      { file: "sketch1-18-delaunay-faceted-basalt.js", label: "1-18. Delaunay Faceted Basalt" },
+      { file: "sketch1-19-fourier-epicycle-ink.js", label: "1-19. Fourier Epicycle Ink Traces" },
+      { file: "sketch1-20-worley-obsidian-bubbles.js", label: "1-20. Worley-Noise Obsidian Bubbles" },
+      { file: "sketch1-21-isometric-black-stairwells.js", label: "1-21. Isometric Impossible Black Stairwells" },
+      { file: "sketch1-22-magnetic-iron-filings.js", label: "1-22. Magnetic Field Iron Filings" },
+      { file: "sketch1-23-halftone-micro-topography.js", label: "1-23. Halftone Micro-Dot Topography" },
+      { file: "sketch1-24-kintsugi-shadow-seams.js", label: "1-24. Kintsugi-in-Reverse: Shadow Seams" },
+      { file: "sketch1-25-temporal-afterimage-drift.js", label: "1-25. Temporal Afterimage Drift" },
+      { file: "sketch2-1-outrenoir-embossed-glyphs.js", label: "2-1. Outrenoir Embossed Glyph Ridges" },
+      { file: "sketch2-2-differential-growth-type.js", label: "2-2. Differential Growth Letter Contours" },
+      { file: "sketch2-3-curl-noise-ink-type.js", label: "2-3. Curl-Noise Ink Dissolution" },
+      { file: "sketch2-4-moire-interference-type.js", label: "2-4. Moire Interference Letterform Screens" },
+      { file: "sketch2-5-reaction-diffusion-type.js", label: "2-5. Reaction-Diffusion Carved Type" },
+      { file: "sketch2-6-kinetic-slit-scan-type.js", label: "2-6. Kinetic Slit-Scan Monolith Type" },
+      { file: "sketch2-7-voronoi-shattered-type.js", label: "2-7. Voronoi Shattered Black Letterforms" },
+      { file: "sketch2-8-halftone-micro-dot-type.js", label: "2-8. Halftone Micro-Dot Typographic Relief" },
+      { file: "sketch2-9-fourier-epicycle-type.js", label: "2-9. Fourier Epicycle Calligraphic Ghosts" },
+      { file: "sketch2-10-magnetic-iron-filing-type.js", label: "2-10. Magnetic Iron-Filing Type Alignment" },
+      { file: "sketch2-11-isometric-extruded-type.js", label: "2-11. Isometric Extruded Shadow Letters" },
+      { file: "sketch2-12-chladni-glyph-resonance.js", label: "2-12. Acoustic Chladni Glyph Resonance" },
+      { file: "sketch2-13-lsystem-overgrown-type.js", label: "2-13. L-System Overgrown Black Type" },
+      { file: "sketch2-14-truchet-mosaic-type.js", label: "2-14. Truchet Mosaic Masked Typography" },
+      { file: "sketch2-15-cellular-automata-type.js", label: "2-15. Cellular Automata Eroded Letters" },
+      { file: "sketch2-16-hilbert-woven-type.js", label: "2-16. Hilbert-Curve Woven Typographic Tapestry" },
+      { file: "sketch2-17-sdf-beveled-type.js", label: "2-17. Signed Distance Field Beveled Black Type" },
+      { file: "sketch2-18-delaunay-basalt-type.js", label: "2-18. Delaunay Faceted Basalt Typography" },
+      { file: "sketch2-19-charcoal-stipple-type.js", label: "2-19. Charcoal Stipple Attractor Letterforms" },
+      { file: "sketch2-20-black-glass-caustic-type.js", label: "2-20. Black Glass Caustic Refrac-Type" },
+      { file: "sketch2-21-kuro-urushi-monograms.js", label: "2-21. Kuro-Urushi Crackle-Glaze Monograms" },
+      { file: "sketch2-22-temporal-afterimage-type.js", label: "2-22. Temporal Afterimage Kinetic Type" },
+      { file: "sketch2-23-concentric-contour-type.js", label: "2-23. Concentric Contour Topography Type" },
+      { file: "sketch2-24-kintsugi-fractured-type.js", label: "2-24. Kintsugi-in-Reverse: Fractured Shadow Type" },
+      { file: "sketch2-25-nevelson-louvered-type.js", label: "2-25. Nevelson Louvered Type Compartments" }
+    ];
+
+    const selectEl = document.getElementById("sketchSelect");
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("sketch") || SKETCHES[0].file;
+    let activeFile = SKETCHES[0].file;
+
+    SKETCHES.forEach((item) => {
+      const opt = document.createElement("option");
+      opt.value = item.file;
+      opt.textContent = item.label;
+      if (item.file === requested) {
+        opt.selected = true;
+        activeFile = item.file;
+      }
+      selectEl.appendChild(opt);
+    });
+
+    selectEl.addEventListener("change", (e) => {
+      const url = new URL(window.location.href);
+      url.searchParams.set("sketch", e.target.value);
+      window.location.href = url.toString();
+    });
+
+    const scriptEl = document.createElement("script");
+    scriptEl.src = activeFile + "?v=" + Date.now();
+    document.body.appendChild(scriptEl);
+  </script>
+</body>
+</html>
