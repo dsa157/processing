@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gradients Only — p5.js Sketches</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.2/p5.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #111115;
+      color: #e8e8ee;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+      gap: 14px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+      background: #1b1b22;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid #2e2e3a;
+    }
+    label {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: #a6a6b8;
+    }
+    select {
+      background: #252530;
+      color: #f4f4f8;
+      border: 1px solid #3c3c4c;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    main {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas {
+      border-radius: 8px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <label for="sketch-select">SKETCH</label>
+    <select id="sketch-select"></select>
+  </div>
+  <main id="canvas-container"></main>
+  <script>
+    const SKETCHES = [
+      { file: "sketch1-4-reaction-diffusion-heightfield.js", title: "1-4. Reaction-Diffusion Heightfield Mesh" },
+      { file: "sketch1-5-flow-field-polar-grid.js", title: "1-5. Flow-Field Segmented Polar Grid" },
+      { file: "sketch1-6-toroidal-moire-bands.js", title: "1-6. 3D Toroidal Moire Gradient Bands" },
+      { file: "sketch1-7-cellular-automata-grid.js", title: "1-7. Cellular Automata Chromatic Grid" },
+      { file: "sketch1-8-attractor-voxel-columns.js", title: "1-8. Attractor-Guided 3D Voxel Columns" },
+      { file: "sketch1-9-delaunay-spectral-terrain.js", title: "1-9. Delaunay Terrain with Sweeping Spectral Contours" },
+      { file: "sketch1-10-differential-growth-lattice.js", title: "1-10. Differential-Growth Ribbon Lattice" },
+      { file: "sketch1-11-bezier-surface-patchwork.js", title: "1-11. Bezier Surface Patchwork in 3D" },
+      { file: "sketch1-12-hilbert-curve-grid.js", title: "1-12. Hilbert-Curve Gradient Grid" },
+      { file: "sketch1-13-spherical-harmonics-grid.js", title: "1-13. 3D Spherical Harmonics Grid" },
+      { file: "sketch1-14-lsystem-gradient-canopy.js", title: "1-14. L-System Canopy Over a Gradient Grid" },
+      { file: "sketch1-15-sdf-grid-blending.js", title: "1-15. Signed-Distance-Field (SDF) 3D Grid Blending" },
+      { file: "sketch1-16-harmonic-pendulum-grid.js", title: "1-16. Harmonic Pendulum Wave Grid" },
+      { file: "sketch1-17-markov-palette-quadtree.js", title: "1-17. Markov-Chain Palette Grid with Sweeping Masks" },
+      { file: "sketch1-18-hyperbolic-saddle-grid.js", title: "1-18. 3D Hyperbolic Saddle Grid" },
+      { file: "sketch1-19-wave-equation-prism-grid.js", title: "1-19. Wave-Equation Rippling Prism Grid" },
+      { file: "sketch1-20-hexagonal-3d-tunnel.js", title: "1-20. Concentric Hexagonal 3D Tunnel Grid" },
+      { file: "sketch1-21-curl-noise-trail-grid.js", title: "1-21. Curl-Noise Particle-Trail Gradient Grid" },
+      { file: "sketch1-22-louvered-3d-gradient-wall.js", title: "1-22. Rotating Louvered 3D Gradient Wall" },
+      { file: "sketch1-23-boids-grid-distortion.js", title: "1-23. Boids-Driven Dynamic Grid Distortion" },
+      { file: "sketch1-24-fourier-epicycle-tiles.js", title: "1-24. Fourier-Epicycle Orbiting Gradient Tiles" },
+      { file: "sketch1-25-superformula-3d-grid.js", title: "1-25. Superformula 3D Morphing Grid" },
+      { file: "sketch2-1-chaotic-pendulum-trails.js", title: "2-1. Chaotic Pendulums with Decaying Gradient Trails" }
+    ];
+
+    (async function initSelector() {
+      const checks = await Promise.all(
+        SKETCHES.map(async (s) => {
+          try {
+            const res = await fetch(`${s.file}?v=${Date.now()}`, { method: "HEAD" });
+            return res.ok ? s : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      const available = checks.filter(Boolean);
+      if (available.length === 0) return;
+
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("sketch");
+      const active = available.find((s) => s.file === requested) || available[0];
+
+      const selectEl = document.getElementById("sketch-select");
+      available.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.file;
+        opt.textContent = s.title;
+        if (s.file === active.file) opt.selected = true;
+        selectEl.appendChild(opt);
+      });
+
+      selectEl.addEventListener("change", () => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("sketch", selectEl.value);
+        window.location.href = url.toString();
+      });
+
+      const scriptEl = document.createElement("script");
+      scriptEl.src = `${active.file}?v=${Date.now()}`;
+      scriptEl.onload = () => {
+        if (document.readyState === "complete" && typeof p5 !== "undefined") {
+          new p5();
+        }
+      };
+      document.body.appendChild(scriptEl);
+    })();
+  </script>
+</body>
+</html>
