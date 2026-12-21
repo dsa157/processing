@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genuary 01 2027 — "no AI could do this"</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #e9e2d6;
+      color: #2e2622;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      padding: 16px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding: 8px 14px;
+      background: rgba(255, 252, 246, 0.85);
+      border: 1px solid rgba(58, 46, 42, 0.18);
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .toolbar label {
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .toolbar select {
+      font-family: inherit;
+      font-size: 13px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid rgba(58, 46, 42, 0.28);
+      background: #fbf8f3;
+      color: #2e2622;
+      max-width: 380px;
+    }
+    .hint {
+      opacity: 0.65;
+      font-size: 11px;
+    }
+    canvas {
+      display: block;
+      box-shadow: 0 10px 30px rgba(42, 31, 26, 0.14);
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <label for="sketch-select">Sketch:</label>
+    <select id="sketch-select"></select>
+    <span class="hint">Click canvas to cycle palette · H for help (Three.js / 1-8 / 1-9)</span>
+  </div>
+
+  <script>
+    const FALLBACK_SKETCHES = [
+      // p5.js (brainstorm-1.md — existing files)
+      { file: "sketch1-1-misregistered-risograph.js", engine: "p5", label: "[p5] 1-1 · Misregistered Risograph Draft" },
+      { file: "sketch1-2-crossed-out-woodcut.js", engine: "p5", label: "[p5] 1-2 · Crossed-Out Woodcut Study" },
+      { file: "sketch1-3-sputtering-nib-blotter.js", engine: "p5", label: "[p5] 1-3 · Sputtering Nib & Blotter Paper" },
+      { file: "sketch1-5-deckled-backruns.js", engine: "p5", label: "[p5] 1-5 · Deckled Rag-Paper Backruns" },
+      { file: "sketch1-6-mezzotint-burnishing.js", engine: "p5", label: "[p5] 1-6 · Mezzotint Eraser Burnishing" },
+      { file: "sketch1-7-wobbly-harmonograph.js", engine: "p5", label: "[p5] 1-7 · Wobbly Harmonograph with Loose Screw" },
+      { file: "sketch1-8-verlet-threads.js", engine: "p5", label: "[p5] 1-8 · Verlet Thread Overprint Sampler" },
+      { file: "sketch1-9-rigid-body-stamps.js", engine: "p5", label: "[p5] 1-9 · Rigid-Body Stamp Tumbling" },
+      { file: "sketch1-10-capillary-gravity-wash.js", engine: "p5", label: "[p5] 1-10 · Capillary Wash & Gravity Tilt" },
+      { file: "sketch1-21-markov-margin-doodles.js", engine: "p5", label: "[p5] 1-21 · Markov Chain Doodle Margin" },
+      { file: "sketch1-25-slit-scan-steam.js", engine: "p5", label: "[p5] 1-25 · Slit-Scan Tea Steam Palimpsest" },
+      { file: "sketch1-28-clock-drift-ledger.js", engine: "p5", label: "[p5] 1-28 · Clock-Drift Accumulation Ledger" },
+    ];
+
+    function parseSketchKey(filename) {
+      const m = filename.match(/^sketch(\d+)-(\d+)(?:-(.*))?\.js$/);
+      if (!m) return null;
+      return { n: Number(m[1]), idx: Number(m[2]), slug: m[3] || "" };
+    }
+
+    function detectEngine(filename) {
+      const key = parseSketchKey(filename);
+      return key && key.n >= 2 ? "three" : "p5";
+    }
+
+    function formatSketchLabel(filename) {
+      const known = FALLBACK_SKETCHES.find((s) => s.file === filename);
+      if (known) return known.label;
+      const key = parseSketchKey(filename);
+      if (!key) return filename;
+      const tag = key.n >= 2 ? "[3D]" : "[p5]";
+      const title = key.slug ? key.slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "Sketch";
+      return tag + " " + key.n + "-" + key.idx + " · " + title;
+    }
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const el = document.createElement("script");
+        el.src = src;
+        el.onload = resolve;
+        el.onerror = reject;
+        document.body.appendChild(el);
+      });
+    }
+
+    (async () => {
+      const sketches = FALLBACK_SKETCHES;
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("sketch");
+      const valid = sketches.find((s) => s.file === requested) || sketches.find((s) => s.engine === "three") || sketches[0];
+      const currentFile = valid.file;
+      const engine = valid.engine || detectEngine(currentFile);
+
+      const selectEl = document.getElementById("sketch-select");
+      sketches.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.file;
+        opt.textContent = s.label;
+        if (s.file === currentFile) opt.selected = true;
+        selectEl.appendChild(opt);
+      });
+
+      selectEl.addEventListener("change", () => {
+        window.location.search = "?sketch=" + encodeURIComponent(selectEl.value);
+      });
+
+      const libSrc = engine === "three"
+        ? "https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"
+        : "https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js";
+      await loadScript(libSrc);
+      await loadScript(currentFile + "?v=" + Date.now());
+    })();
+  </script>
+</body>
+</html>
