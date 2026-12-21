@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Y2K Bug Generative Art (p5.js)</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.2/p5.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #111318;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    select {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-family: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .hint {
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    main {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas {
+      display: block;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <label for="sketchSelect">Sketch:</label>
+    <select id="sketchSelect"></select>
+    <span class="hint">Click canvas to cycle palettes</span>
+  </div>
+  <main id="canvas-host"></main>
+
+  <script>
+    const SKETCHES = [
+      { file: "sketch2-8-wfc-beetle-board.js", label: "2-8: WFC Beetle Corrupting a Motherboard" },
+      { file: "sketch3-2-binary-bit-rot.js", label: "3-2: Binary Bit-Rot" },
+      { file: "sketch3-3-clockwork-centipede.js", label: "3-3: Clockwork Centipede" },
+      { file: "sketch3-5-crt-phosphor-burrow.js", label: "3-5: CRT Phosphor Burrow" },
+      { file: "sketch3-16-packet-parasite.js", label: "3-16: Packet Parasite" },
+      { file: "sketch4-1-date-flipper.js", label: "4-1: The Date Flipper" },
+      { file: "sketch4-2-overflow-cascade.js", label: "4-2: Overflow Cascade" },
+      { file: "sketch4-3-ca-decay.js", label: "4-3: Cellular Automata Decay" },
+      { file: "sketch4-4-3d-binary-tunnel.js", label: "4-4: 3D Binary Tunnel" },
+      { file: "sketch4-5-magnetic-distortion.js", label: "4-5: Magnetic Field Distortion" },
+      { file: "sketch4-6-syntax-eater.js", label: "4-6: Syntax Eater" },
+      { file: "sketch4-7-memory-leak-swarm.js", label: "4-7: Memory Leak Swarm" },
+      { file: "sketch4-8-compiler-error-trail.js", label: "4-8: Compiler Error Trail" },
+      { file: "sketch4-9-recursive-nesting.js", label: "4-9: Recursive Nesting" },
+      { file: "sketch4-10-token-shredder.js", label: "4-10: Token Shredder" },
+      { file: "sketch4-11-copper-trace-eater.js", label: "4-11: Copper Trace Eater" },
+      { file: "sketch4-12-solder-meltdown.js", label: "4-12: Solder Flow Meltdown" },
+      { file: "sketch4-13-led-matrix-glitch.js", label: "4-13: LED Matrix Glitch" },
+      { file: "sketch4-14-flow-pathfinding.js", label: "4-14: Flow Field Pathfinding" },
+      { file: "sketch4-15-capacitor-overload.js", label: "4-15: Capacitor Overload" },
+      { file: "sketch4-16-node-severance.js", label: "4-16: Node Severance" },
+      { file: "sketch4-17-packet-hijacker.js", label: "4-17: Packet Hijacker" },
+      { file: "sketch4-18-ping-cascade.js", label: "4-18: Ping Cascade" },
+      { file: "sketch4-19-ip-scramble.js", label: "4-19: IP Address Scramble" },
+      { file: "sketch4-20-topology-collapse.js", label: "4-20: Topology Collapse" },
+      { file: "sketch4-21-pixel-sort-trail.js", label: "4-21: Pixel-Sorting Trail" },
+      { file: "sketch4-22-datamosh-compression.js", label: "4-22: Datamosh Compression" },
+      { file: "sketch4-23-ascii-metamorphosis.js", label: "4-23: ASCII Metamorphosis" },
+      { file: "sketch4-24-crt-phosphor-burn.js", label: "4-24: CRT Phosphor Burn" },
+      { file: "sketch4-25-audio-tick.js", label: "4-25: Audio-Reactive Tick" }
+    ];
+
+    async function init() {
+      const checks = await Promise.all(
+        SKETCHES.map(async (s) => {
+          try {
+            const res = await fetch(s.file + "?v=" + Date.now(), { method: "HEAD", cache: "no-store" });
+            return res.ok ? s : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      const available = checks.filter(Boolean);
+      if (!available.length) return;
+
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("sketch");
+      const validFiles = new Set(available.map((s) => s.file));
+      const defaultFile = validFiles.has("sketch4-1-date-flipper.js") ? "sketch4-1-date-flipper.js" : available[0].file;
+      const currentFile = validFiles.has(requested) ? requested : defaultFile;
+
+      const selectEl = document.getElementById("sketchSelect");
+      available.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.file;
+        opt.textContent = s.label;
+        if (s.file === currentFile) opt.selected = true;
+        selectEl.appendChild(opt);
+      });
+
+      selectEl.addEventListener("change", (e) => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("sketch", e.target.value);
+        window.location.href = url.toString();
+      });
+
+      const scriptEl = document.createElement("script");
+      scriptEl.src = currentFile + "?v=" + Date.now();
+      document.body.appendChild(scriptEl);
+    }
+
+    init();
+  </script>
+</body>
+</html>
