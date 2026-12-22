@@ -1,8 +1,9 @@
 /*
  * Sketch 3-16: Packet Parasite
  * Genuary 2027 - Day 2: Y2K Bug
- * A network graph where data packets travel along edges; a worm hijacks the
- * paths, devouring packets and turning nodes from blue to warning red.
+ * A network graph where data packets travel along edges; a worm 
+ * hijacks the paths, devouring packets and turning working nodes 
+ * into dead zones 
  * Version: 2026.12.22.06.19.00
  */
 
