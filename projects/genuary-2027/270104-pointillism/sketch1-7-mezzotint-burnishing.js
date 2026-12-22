@@ -1,6 +1,7 @@
 /**
  * Sketch 1-7: Mezzotint Rocker Burnishing (Subtractive Carve)
- * Version: 2026.12.22.07.06.00
+ * Genuary 2027 - Day 4: Pointillism
+ * Version: 2026.12.22.07.25.20
  * Purpose: 17th-century copperplate mezzotint starting from a roughened 95,000-pit dark burr bed and subtractively burnishing light pits from image.png highlights.
  * Controls: Click canvas to cycle 7 palettes & re-rock copperplate; Press 'I' to invert plate polarity; Press 'G' to toggle rocker grid.
  *

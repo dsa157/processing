@@ -1,6 +1,7 @@
 /**
  * Sketch 1-27: Boids Murmuration Pigmented Roost Settling
- * Version: 2026.12.22.07.06.00
+ * Genuary 2027 - Day 4: Pointillism
+ * Version: 2026.12.22.07.25.20
  * Purpose: 4,800 autonomous flocking agents swooping in aerial murmuration ribbons before homing onto exact stipple roost coordinates of image.png in cyclical burst-and-settle episodes.
  * Controls: Move mouse to startle roosting dots; Click to cycle 7 palettes & trigger aerial burst; 'I' invert sky; 'G' toggle roost frame.
  *

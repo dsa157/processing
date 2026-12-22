@@ -1,6 +1,7 @@
 /**
  * Sketch 1-23: Fourier Epicycle Point-Deposition Fountain
- * Version: 2026.12.22.07.06.00
+ * Genuary 2027 - Day 4: Pointillism
+ * Version: 2026.12.22.07.25.20
  * Purpose: Extracts high-gradient contour points from image.png, decomposes them via a 110-term Discrete Fourier Transform (DFT) epicycle chain, and sprays stipple bursts from the rotor tip (no continuous lines drawn).
  * Controls: Click canvas to cycle 7 palettes & restart epicycle fountain; Press 'I' to invert ground; Press 'G' to toggle epicycle rotor circles.
  *
