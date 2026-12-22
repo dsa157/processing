@@ -1,8 +1,9 @@
 /*
- * Sketch 3-2: Binary Bit-Rot
- * Genuary 2027 - Day 2: Y2K Bug
- * A swarm of pixel beetles chews through an isometric 3D voxel matrix of binary,
- * leaving hollow wireframed voids that collapse under gravity.
+ * Binary Bit-Rot
+ * Genuary 2027 - Day 2: Y2K 
+ * A botnet swarm chews through an isometric 3D voxel matrix of 
+ * binary code, leaving hollow wireframe voids that collapse 
+ * under gravity.
  * Version: 2026.12.22.05.34.00
  */
 
