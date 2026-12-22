@@ -184,8 +184,8 @@ function draw() {
     paperGfx.noFill();
     for (let n = 1; n < nodes.length; n++) {
       const t = n / nodes.length;
-      const alpha = map(t, 0, 1, 18, 6);
-      paperGfx.stroke(red(c), green(c), blue(c), alpha);
+      const ribbonAlpha = map(t, 0, 1, 18, 6);
+      paperGfx.stroke(red(c), green(c), blue(c), ribbonAlpha);
       paperGfx.strokeWeight(map(t, 0, 1, 6.2, 1.4));
       paperGfx.line(nodes[n - 1].x, nodes[n - 1].y, nodes[n].x, nodes[n].y);
     }
@@ -284,27 +284,23 @@ function keyPressed() {
     if (activeThreadCount > THREAD_COUNT * THREAD_COUNT_MAX_MULT) {
       activeThreadCount = THREAD_COUNT;
     }
-    console.log("Thread count:", activeThreadCount);
     resetThreads();
   } else if (k === "n") {
     activeNodesPerThread += NODES_STEP;
     if (activeNodesPerThread > NODES_MAX) {
       activeNodesPerThread = NODES_MIN;
     }
-    console.log("Nodes per thread:", activeNodesPerThread);
     resetThreads();
   } else if (k === "r") {
     activeThreadCount = THREAD_COUNT;
     activeNodesPerThread = NODES_PER_THREAD;
     activeSegLen = SEG_LEN;
-    console.log("Reset defaults (palette unchanged)");
     resetThreads();
   } else if (k === "l") {
     activeSegLen += SEG_LEN_STEP;
     if (activeSegLen > SEG_LEN_MAX) {
       activeSegLen = SEG_LEN_MIN;
     }
-    console.log("Thread segment length:", activeSegLen);
     resetThreads();
   }
 }
