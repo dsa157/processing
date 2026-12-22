@@ -83,6 +83,7 @@ let camBtn = null;
 
 let lastMillis = 0;
 let rigs = [];
+let handStates = [];
 let videoCrop = { x0: 0, y0: 0, w: 1, h: 1 };
 
 function computeSize() {
@@ -95,7 +96,7 @@ function computeSize() {
   };
 }
 
-function createRig(phaseOffset) {
+function createRig(phaseOffset, initialColorIdx = 0) {
   const pool = [];
   for (let i = 0; i < PARTICLE_COUNT; i++) {
     pool.push({
@@ -109,24 +110,26 @@ function createRig(phaseOffset) {
       dying: false,
     });
   }
+  const cIdx = initialColorIdx % COMET_CYCLE_COLORS.length;
   return {
     pool,
     cursor: 0,
     prevCometPos: null,
-    prevWrist: null,
-    activeFingerKey: null,
+    active: false,
     spawnTime: 0,
-    snapArmedAt: -10,
-    lastSnapAt: -10,
-    colorIndex: 0,
-    fromColor: COMET_CYCLE_COLORS[0],
-    toColor: COMET_CYCLE_COLORS[0],
+    colorIndex: cIdx,
+    fromColor: COMET_CYCLE_COLORS[cIdx],
+    toColor: COMET_CYCLE_COLORS[cIdx],
     morphT: 1.0,
     prevHeightFrac: 1.0,
     prevDir: -1,
     phaseOffset,
     segments: [],
   };
+}
+
+function createHandState() {
+  return { prevWrist: null, snapArmedAt: -10, lastSnapAt: -10, handLabel: 'Unknown' };
 }
 
 async function enableCamera() {
@@ -251,36 +254,29 @@ function mapWorldToCanvas(wx, wy) {
   };
 }
 
-function findExtendedFingerChain(hand) {
+function findExtendedFingerSlots(hand) {
   const w = hand[0];
   const pinkyMcp = hand[17];
-  let bestChain = null;
-  let bestScore = 0;
+  const extended = new Map();
 
-  for (const chain of FINGER_CHAINS) {
-    const isThumb = chain[0] === 1;
-    let ratio = 0;
+  for (let slot = 0; slot < FINGER_CHAINS.length; slot++) {
+    const chain = FINGER_CHAINS[slot];
+    const isThumb = slot === 0;
     if (isThumb) {
       const mcp = hand[chain[1]];
       const tip = hand[chain[3]];
       const dMcp = Math.hypot(mcp.x - pinkyMcp.x, mcp.y - pinkyMcp.y, (mcp.z || 0) - (pinkyMcp.z || 0));
       const dTip = Math.hypot(tip.x - pinkyMcp.x, tip.y - pinkyMcp.y, (tip.z || 0) - (pinkyMcp.z || 0));
-      const raw = dTip / Math.max(0.001, dMcp);
-      if (raw > THUMB_EXTEND_RATIO) ratio = raw;
+      if (dTip / Math.max(0.001, dMcp) > THUMB_EXTEND_RATIO) extended.set(slot, chain);
     } else {
       const pip = hand[chain[1]];
       const tip = hand[chain[3]];
       const dPip = Math.hypot(pip.x - w.x, pip.y - w.y, (pip.z || 0) - (w.z || 0));
       const dTip = Math.hypot(tip.x - w.x, tip.y - w.y, (tip.z || 0) - (w.z || 0));
-      const raw = dTip / Math.max(0.001, dPip);
-      if (raw > EXTEND_RATIO) ratio = raw;
-    }
-    if (ratio > bestScore) {
-      bestScore = ratio;
-      bestChain = chain;
+      if (dTip / Math.max(0.001, dPip) > EXTEND_RATIO) extended.set(slot, chain);
     }
   }
-  return bestChain;
+  return extended;
 }
 
 function vSub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
@@ -343,7 +339,10 @@ function setup() {
   cnv.style('inset', '0');
 
   frameRate(ANIMATION_SPEED);
-  rigs = [createRig(0), createRig(PI)];
+  rigs = [0, 1].map((h) =>
+    FINGER_CHAINS.map((_, slot) => createRig(slot * (TWO_PI / 5) + h * PI, slot + h * 2))
+  );
+  handStates = [createHandState(), createHandState()];
   createCamButton();
   if (AUTO_START_CAM) enableCamera();
   lastMillis = millis();
@@ -443,170 +442,216 @@ function draw() {
   noStroke();
 
   for (let h = 0; h < rigs.length; h++) {
-    const rig = rigs[h];
+    const hs = handStates[h];
+    const fingerRigs = rigs[h];
     const hand = hands[h];
-    if (!hand) {
-      rig.prevCometPos = null;
-      rig.prevWrist = null;
-      rig.activeFingerKey = null;
-      rig.segments = [];
-      continue;
+
+    let extended = new Map();
+    let handSwitched = false;
+    if (hand) {
+      // Detect finger snap per hand: thumb tip (4) pinches middle tip (12), then snaps open quickly
+      const thumbTip = hand[4];
+      const middleTip = hand[12];
+      const snapDist = Math.hypot(thumbTip.x - middleTip.x, thumbTip.y - middleTip.y);
+      if (snapDist < SNAP_PINCH_DIST) {
+        hs.snapArmedAt = t;
+      } else if (
+        snapDist > SNAP_RELEASE_DIST &&
+        t - hs.snapArmedAt < SNAP_WINDOW_SEC &&
+        t - hs.lastSnapAt > SNAP_COOLDOWN_SEC
+      ) {
+        hs.snapArmedAt = -10;
+        hs.lastSnapAt = t;
+        PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
+        for (const r of fingerRigs) {
+          r.fromColor = lerpColor(color(r.fromColor), color(r.toColor), r.morphT).toString('#rrggbb');
+          r.colorIndex = (r.colorIndex + 1) % COMET_CYCLE_COLORS.length;
+          r.toColor = COMET_CYCLE_COLORS[r.colorIndex];
+          r.morphT = 0.0;
+        }
+      }
+
+      const wrist = hand[0];
+      const handLabel = handedness[h] || 'Unknown';
+      const wristJump = hs.prevWrist ? Math.hypot(wrist.x - hs.prevWrist.x, wrist.y - hs.prevWrist.y) : 0;
+      handSwitched = handLabel !== hs.handLabel || wristJump > HAND_JUMP_THRESHOLD;
+      hs.handLabel = handLabel;
+      hs.prevWrist = { x: wrist.x, y: wrist.y };
+      extended = findExtendedFingerSlots(hand);
+    } else {
+      hs.prevWrist = null;
+      hs.handLabel = 'Unknown';
     }
 
-    // Detect finger snap: thumb tip (4) pinches middle tip (12), then snaps open quickly
-    const thumbTip = hand[4];
-    const middleTip = hand[12];
-    const snapDist = Math.hypot(thumbTip.x - middleTip.x, thumbTip.y - middleTip.y);
-    if (snapDist < SNAP_PINCH_DIST) {
-      rig.snapArmedAt = t;
-    } else if (
-      snapDist > SNAP_RELEASE_DIST &&
-      t - rig.snapArmedAt < SNAP_WINDOW_SEC &&
-      t - rig.lastSnapAt > SNAP_COOLDOWN_SEC
-    ) {
-      rig.snapArmedAt = -10;
-      rig.lastSnapAt = t;
-      PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
-      rig.fromColor = rig.toColor;
-      rig.colorIndex = (rig.colorIndex + 1) % COMET_CYCLE_COLORS.length;
-      rig.toColor = COMET_CYCLE_COLORS[rig.colorIndex];
-      rig.morphT = 0.0;
-    }
+    const activeCount = extended.size;
+    const emitCount = activeCount > 1 ? Math.max(5, Math.round(EMIT_PER_FRAME * 0.65)) : EMIT_PER_FRAME;
 
-    const chain = findExtendedFingerChain(hand);
-    if (!chain) {
-      rig.prevCometPos = null;
-      rig.prevWrist = null;
-      rig.activeFingerKey = null;
-      rig.segments = [];
-      rig.spawnTime = t;
-      continue;
-    }
+    for (let slot = 0; slot < fingerRigs.length; slot++) {
+      const rig = fingerRigs[slot];
+      const chain = extended.get(slot);
 
-    // Detect BOTH finger switch & hand switch
-    const wrist = hand[0];
-    const handLabel = handedness[h] || 'Unknown';
-    const wristJump = rig.prevWrist ? Math.hypot(wrist.x - rig.prevWrist.x, wrist.y - rig.prevWrist.y) : 0;
-    const handSwitched = wristJump > HAND_JUMP_THRESHOLD;
-    rig.prevWrist = { x: wrist.x, y: wrist.y };
+      if (!chain) {
+        if (rig.active) {
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            if (rig.pool[i].age < rig.pool[i].life) rig.pool[i].dying = true;
+          }
+          rig.active = false;
+          rig.prevCometPos = null;
+        }
+        // Keep drawing rapidly fading old particles
+        rig.morphT = Math.min(1.0, rig.morphT + dt * COLOR_MORPH_RATE);
+        const fMid = lerpColor(color(rig.fromColor), color(rig.toColor), rig.morphT);
+        const fHead = lerpColor(fMid, color(255), 0.22);
+        const fTail = lerpColor(fMid, color(0), 0.35);
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const p = rig.pool[i];
+          if (p.age >= p.life) continue;
+          p.age += dt * SWITCH_FADE_RATE;
+          if (p.age >= p.life) continue;
+          const u = Math.min(1, p.age / p.life);
+          const drag = 1 - dt * 1.85;
+          p.vx *= drag; p.vy *= drag; p.vz *= drag;
+          p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+          const sc = mapWorldToCanvas(p.x, p.y);
+          const col = u < 0.25 ? lerpColor(fHead, fMid, u / 0.25) : lerpColor(fMid, fTail, (u - 0.25) / 0.75);
+          const alpha = Math.pow(1 - u, p.isHead ? 1.3 : 1.75) * (p.isHead ? 245 : 195);
+          const sz = p.baseSize * (p.isHead ? (1 - u * 0.4) : (1 - u * 0.65));
+          fill(red(col), green(col), blue(col), alpha * 0.35);
+          circle(sc.x, sc.y, sz * 2.1);
+          fill(red(col), green(col), blue(col), alpha);
+          circle(sc.x, sc.y, sz);
+        }
+        continue;
+      }
 
-    const fingerKey = `${handLabel}:${chain.join(',')}`;
-    const justSwitched = fingerKey !== rig.activeFingerKey || handSwitched;
-    if (rig.activeFingerKey !== null && justSwitched) {
+      const justSwitched = !rig.active || handSwitched;
+      if (justSwitched) {
+        if (handSwitched) {
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            if (rig.pool[i].age < rig.pool[i].life) rig.pool[i].dying = true;
+          }
+        }
+        rig.prevCometPos = null;
+        rig.spawnTime = t;
+        rig.prevHeightFrac = 1.0;
+        rig.prevDir = -1;
+        // Distinct starting color per finger slot (red, green, yellow, blue, white)
+        const startIdx = (slot + h * 2) % COMET_CYCLE_COLORS.length;
+        rig.colorIndex = startIdx;
+        rig.fromColor = COMET_CYCLE_COLORS[startIdx];
+        rig.toColor = COMET_CYCLE_COLORS[startIdx];
+        rig.morphT = 1.0;
+      }
+      rig.active = true;
+
+      const pts = chain.map((idx) => lmToWorld(hand[idx]));
+      rig.segments = [0, 1, 2].map((s) => ({
+        a: pts[s],
+        b: pts[s + 1],
+        r0: lerp(FINGER_RADIUS_BASE, FINGER_RADIUS_TIP, s / 3),
+        r1: lerp(FINGER_RADIUS_BASE, FINGER_RADIUS_TIP, (s + 1) / 3),
+      }));
+
+      // Adaptive revolution count based on actual finger length
+      const fingerLen = vDist(pts[0], pts[1]) + vDist(pts[1], pts[2]) + vDist(pts[2], pts[3]);
+      const isThumb = slot === 0;
+      const travelFrac = isThumb ? Math.min(MAX_TRAVEL_DOWN, 0.72) : MAX_TRAVEL_DOWN;
+      const usableSpan = fingerLen * travelFrac;
+      const effectivePitch = MIN_COIL_PITCH / Math.max(0.25, SPIRAL_TIGHTNESS);
+      const targetTurns = constrain(usableSpan / effectivePitch, MIN_ORBIT_TURNS, MAX_ORBIT_TURNS);
+      const localHeightFreq = ORBIT_SPEED / (2.0 * targetTurns);
+      const radiusScale = constrain(fingerLen / 1.15, 0.72, 1.05);
+
+      const axis = vNorm(vSub(pts[3], pts[0]));
+      let right = vCross({ x: 0, y: 0, z: 1 }, axis);
+      if (Math.hypot(right.x, right.y, right.z) < 0.001) right = vCross({ x: 1, y: 0, z: 0 }, axis);
+      right = vNorm(right);
+      const fwd = vNorm(vCross(axis, right));
+
+      // Helical orbit starting strictly at tip (1.0) and reversing 75% down
+      const cometAge = t - rig.spawnTime;
+      const theta = cometAge * ORBIT_SPEED + rig.phaseOffset;
+      const minFrac = 1.0 - travelFrac;
+      const midFrac = (1.0 + minFrac) * 0.5;
+      const ampFrac = (1.0 - minFrac) * 0.5;
+      const heightFrac = midFrac + ampFrac * Math.cos(cometAge * localHeightFreq);
+
+      // Morph comet color every time vertical travel reverses direction
+      const deltaH = heightFrac - rig.prevHeightFrac;
+      if (Math.abs(deltaH) > 0.0002) {
+        const dir = Math.sign(deltaH);
+        if (rig.prevDir !== 0 && dir !== rig.prevDir && !justSwitched) {
+          rig.fromColor = lerpColor(color(rig.fromColor), color(rig.toColor), rig.morphT).toString('#rrggbb');
+          rig.colorIndex = (rig.colorIndex + 1) % COMET_CYCLE_COLORS.length;
+          rig.toColor = COMET_CYCLE_COLORS[rig.colorIndex];
+          rig.morphT = 0.0;
+        }
+        rig.prevDir = dir;
+      }
+      rig.prevHeightFrac = heightFrac;
+      rig.morphT = Math.min(1.0, rig.morphT + dt * COLOR_MORPH_RATE);
+      const activeMid = lerpColor(color(rig.fromColor), color(rig.toColor), rig.morphT);
+      const activeHead = lerpColor(activeMid, color(255), 0.22);
+      const activeTail = lerpColor(activeMid, color(0), 0.35);
+
+      const tipExpand = justSwitched ? 0.0 : constrain(cometAge * 3.5, 0.0, 1.0);
+      const radiusPulse = ORBIT_RADIUS * radiusScale * tipExpand * (0.94 + 0.08 * Math.sin(cometAge * 2.5));
+      const anchor = vLerp(pts[0], pts[3], heightFrac);
+      const cometPos = {
+        x: anchor.x + right.x * Math.cos(theta) * radiusPulse + fwd.x * Math.sin(theta) * radiusPulse * 1.25,
+        y: anchor.y + right.y * Math.cos(theta) * radiusPulse + fwd.y * Math.sin(theta) * radiusPulse * 1.25,
+        z: anchor.z + right.z * Math.cos(theta) * radiusPulse + fwd.z * Math.sin(theta) * radiusPulse * 1.25,
+      };
+
+      const vel = rig.prevCometPos
+        ? {
+          x: (cometPos.x - rig.prevCometPos.x) / dt,
+          y: (cometPos.y - rig.prevCometPos.y) / dt,
+          z: (cometPos.z - rig.prevCometPos.z) / dt,
+        }
+        : { x: 0, y: 0, z: 0 };
+
+      if (justSwitched) {
+        for (let b = 0; b < 14; b++) spawnParticle(rig, pts[3], vel, true);
+      }
+
+      for (let e = 0; e < emitCount; e++) {
+        const f = e / emitCount;
+        const emitPos = rig.prevCometPos ? vLerp(rig.prevCometPos, cometPos, f) : cometPos;
+        spawnParticle(rig, emitPos, vel, e < 3);
+      }
+      rig.prevCometPos = { ...cometPos };
+
+      // Integrate & draw non-occluded particles
       for (let i = 0; i < PARTICLE_COUNT; i++) {
-        if (rig.pool[i].age < rig.pool[i].life) rig.pool[i].dying = true;
+        const p = rig.pool[i];
+        if (p.age >= p.life) continue;
+        p.age += p.dying ? dt * SWITCH_FADE_RATE : dt;
+        if (p.age >= p.life) continue;
+
+        const u = Math.min(1, p.age / p.life);
+        const drag = 1 - dt * 1.85;
+        p.vx *= drag;
+        p.vy *= drag;
+        p.vz *= drag;
+        p.vx += Math.sin(t * 2.6 + p.seed + p.age * 4.0) * 0.055 * dt * u;
+        p.vz += Math.cos(t * 2.2 + p.seed + p.age * 3.5) * 0.045 * dt * u;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+
+        if (isOccludedByFinger(p, rig.segments)) continue;
+
+        const sc = mapWorldToCanvas(p.x, p.y);
+        const col = u < 0.25 ? lerpColor(activeHead, activeMid, u / 0.25) : lerpColor(activeMid, activeTail, (u - 0.25) / 0.75);
+        const alpha = Math.pow(1 - u, p.isHead ? 1.3 : 1.75) * (p.isHead ? 245 : 195);
+        const sz = p.baseSize * (p.isHead ? (1 - u * 0.4) : (1 - u * 0.65));
+
+        fill(red(col), green(col), blue(col), alpha * 0.35);
+        circle(sc.x, sc.y, sz * 2.1);
+        fill(red(col), green(col), blue(col), alpha);
+        circle(sc.x, sc.y, sz);
       }
-      rig.prevCometPos = null;
-    }
-    if (justSwitched) rig.spawnTime = t;
-    rig.activeFingerKey = fingerKey;
-
-    const pts = chain.map((idx) => lmToWorld(hand[idx]));
-    rig.segments = [0, 1, 2].map((s) => ({
-      a: pts[s],
-      b: pts[s + 1],
-      r0: lerp(FINGER_RADIUS_BASE, FINGER_RADIUS_TIP, s / 3),
-      r1: lerp(FINGER_RADIUS_BASE, FINGER_RADIUS_TIP, (s + 1) / 3),
-    }));
-
-    // Adaptive revolution count based on actual finger length
-    const fingerLen = vDist(pts[0], pts[1]) + vDist(pts[1], pts[2]) + vDist(pts[2], pts[3]);
-    const isThumb = chain[0] === 1;
-    const travelFrac = isThumb ? Math.min(MAX_TRAVEL_DOWN, 0.72) : MAX_TRAVEL_DOWN;
-    const usableSpan = fingerLen * travelFrac;
-    const effectivePitch = MIN_COIL_PITCH / Math.max(0.25, SPIRAL_TIGHTNESS);
-    const targetTurns = constrain(usableSpan / effectivePitch, MIN_ORBIT_TURNS, MAX_ORBIT_TURNS);
-    const localHeightFreq = ORBIT_SPEED / (2.0 * targetTurns);
-    const radiusScale = constrain(fingerLen / 1.15, 0.72, 1.05);
-
-    const axis = vNorm(vSub(pts[3], pts[0]));
-    let right = vCross({ x: 0, y: 0, z: 1 }, axis);
-    if (Math.hypot(right.x, right.y, right.z) < 0.001) right = vCross({ x: 1, y: 0, z: 0 }, axis);
-    right = vNorm(right);
-    const fwd = vNorm(vCross(axis, right));
-
-    // Helical orbit starting strictly at tip (1.0) and reversing 75% down (1.0 - travelFrac)
-    const cometAge = t - rig.spawnTime;
-    const theta = cometAge * ORBIT_SPEED + rig.phaseOffset;
-    const minFrac = 1.0 - travelFrac;
-    const midFrac = (1.0 + minFrac) * 0.5;
-    const ampFrac = (1.0 - minFrac) * 0.5;
-    const heightFrac = midFrac + ampFrac * Math.cos(cometAge * localHeightFreq);
-    // Morph comet color every time vertical travel reverses direction
-    const deltaH = heightFrac - rig.prevHeightFrac;
-    if (Math.abs(deltaH) > 0.0002) {
-      const dir = Math.sign(deltaH);
-      if (rig.prevDir !== 0 && dir !== rig.prevDir && !justSwitched) {
-        rig.fromColor = lerpColor(color(rig.fromColor), color(rig.toColor), rig.morphT).toString('#rrggbb');
-        rig.colorIndex = (rig.colorIndex + 1) % COMET_CYCLE_COLORS.length;
-        rig.toColor = COMET_CYCLE_COLORS[rig.colorIndex];
-        rig.morphT = 0.0;
-      }
-      rig.prevDir = dir;
-    }
-    rig.prevHeightFrac = heightFrac;
-    rig.morphT = Math.min(1.0, rig.morphT + dt * COLOR_MORPH_RATE);
-    const activeMid = lerpColor(color(rig.fromColor), color(rig.toColor), rig.morphT);
-    const activeHead = lerpColor(activeMid, color(255), 0.22);
-    const activeTail = lerpColor(activeMid, color(0), 0.35);
-
-    const tipExpand = justSwitched ? 0.0 : constrain(cometAge * 3.5, 0.0, 1.0);
-    const radiusPulse = ORBIT_RADIUS * radiusScale * tipExpand * (0.94 + 0.08 * Math.sin(cometAge * 2.5));
-    const anchor = vLerp(pts[0], pts[3], heightFrac);
-    const cometPos = {
-      x: anchor.x + right.x * Math.cos(theta) * radiusPulse + fwd.x * Math.sin(theta) * radiusPulse * 1.25,
-      y: anchor.y + right.y * Math.cos(theta) * radiusPulse + fwd.y * Math.sin(theta) * radiusPulse * 1.25,
-      z: anchor.z + right.z * Math.cos(theta) * radiusPulse + fwd.z * Math.sin(theta) * radiusPulse * 1.25,
-    };
-
-    const vel = rig.prevCometPos
-      ? {
-        x: (cometPos.x - rig.prevCometPos.x) / dt,
-        y: (cometPos.y - rig.prevCometPos.y) / dt,
-        z: (cometPos.z - rig.prevCometPos.z) / dt,
-      }
-      : { x: 0, y: 0, z: 0 };
-
-    if (justSwitched) {
-      for (let b = 0; b < 18; b++) spawnParticle(rig, pts[3], vel, true);
-    }
-
-    for (let e = 0; e < EMIT_PER_FRAME; e++) {
-      const f = e / EMIT_PER_FRAME;
-      const emitPos = rig.prevCometPos ? vLerp(rig.prevCometPos, cometPos, f) : cometPos;
-      spawnParticle(rig, emitPos, vel, e < 3);
-    }
-    rig.prevCometPos = { ...cometPos };
-
-    // Integrate & draw non-occluded particles
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      const p = rig.pool[i];
-      if (p.age >= p.life) continue;
-      p.age += p.dying ? dt * SWITCH_FADE_RATE : dt;
-      if (p.age >= p.life) continue;
-
-      const u = Math.min(1, p.age / p.life);
-      const drag = 1 - dt * 1.85;
-      p.vx *= drag;
-      p.vy *= drag;
-      p.vz *= drag;
-      p.vx += Math.sin(t * 2.6 + p.seed + p.age * 4.0) * 0.055 * dt * u;
-      p.vz += Math.cos(t * 2.2 + p.seed + p.age * 3.5) * 0.045 * dt * u;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-
-      if (isOccludedByFinger(p, rig.segments)) continue;
-
-      const sc = mapWorldToCanvas(p.x, p.y);
-      const col = u < 0.25 ? lerpColor(activeHead, activeMid, u / 0.25) : lerpColor(activeMid, activeTail, (u - 0.25) / 0.75);
-      const alpha = Math.pow(1 - u, p.isHead ? 1.3 : 1.75) * (p.isHead ? 245 : 195);
-      const sz = p.baseSize * (p.isHead ? (1 - u * 0.4) : (1 - u * 0.65));
-
-      fill(red(col), green(col), blue(col), alpha * 0.35);
-      circle(sc.x, sc.y, sz * 2.1);
-      fill(red(col), green(col), blue(col), alpha);
-      circle(sc.x, sc.y, sz);
     }
   }
 
