@@ -3,7 +3,7 @@
  * Genuary 2027 - Day 6: Let Nature Finish It
  * Centered medieval astronomical volvelle with a 00:00 index meridian;
  * as each city's radial line passes 0° (top meridian), a center popup displays its data.
- * Version: 2026.12.22.10.57.01
+ * Version: 2026.12.22.11.26.28
  */
 
 const SEED = 20270609;          // default: 20270609
@@ -161,12 +161,12 @@ function getColors() {
   };
 }
 
-function formatClockHour(hour) {
+function formatClockHour(hr) {
   if (USE_24_HOUR) {
-    return nf(hour, 2) + ":00";
+    return nf(hr, 2) + ":00";
   }
-  const suffix = hour >= 12 ? "PM" : "AM";
-  const h12 = (hour % 12 === 0) ? 12 : (hour % 12);
+  const suffix = hr >= 12 ? "PM" : "AM";
+  const h12 = (hr % 12 === 0) ? 12 : (hr % 12);
   return h12 + ":00 " + suffix;
 }
 
@@ -415,8 +415,8 @@ function drawWeatherGlyph(g, cond, cx, cy, size, colHex, opts) {
   const options = opts || {};
   const straightOnly = Boolean(options.straightOnly);
   const filled = Boolean(options.filled);
-  const hour = typeof options.hour === "number" ? options.hour : 12;
-  const isNight = hour < 6 || hour > 19;
+  const localHour = typeof options.hour === "number" ? options.hour : 12;
+  const isNight = localHour < 6 || localHour > 19;
   const s = size / 24;
 
   const c = g.color ? g.color(colHex) : color(colHex);
