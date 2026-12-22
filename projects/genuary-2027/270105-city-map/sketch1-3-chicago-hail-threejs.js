@@ -11,32 +11,38 @@
  * Controls:
  *   - Drag: Shift/rotate X and Z axes
  *   - Scroll wheel: Zoom in/out
- *   - Click (no drag): Cycle 7 color palettes
+ *   - Click (no drag): Cycle 5 color palettes
  *   - R: Reset rotation & zoom
+ *   - V: Start / stop video recording (.webm)
+ *   - H: Toggle shortcuts panel
  */
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 // --- Global Parameters (original suggested defaults in comments) ---
 const SEED = 20270105; // default: 20270105
-const MAX_WIDTH = 800; // default: 800
+const MAX_WIDTH = 450; // default: 800
 const MAX_HEIGHT = 800; // default: 800
-const PADDING = 40; // default: 40
+const PADDING = 0; // default: 40
 const INVERT_BG = false; // default: false
 const SHOW_GRID = false; // default: false
-const MAX_FRAMES = 900; // default: 900
+const SHOW_SHORTCUTS = false; // default: false (press H to toggle panel)
+const MAX_FRAMES = 786; // default: 900
 const SAVE_FRAMES = false; // default: false
-const ANIMATION_SPEED = 30; // default: 30
+const ANIMATION_SPEED = 60; // default: 30
 let PALETTE_INDEX = 0; // default: 0
 
 // Model & rotation parameters
 const MODEL_PATH = "chicago.glb"; // default: "chicago.glb"
 const MODEL_TARGET_SIZE = 10.0; // default: 10.0 (normalized max XZ span)
-const ROT_Y_SPEED = 0.004; // default: 0.004 (radians per frame around Y axis)
-const INITIAL_ROT_X = 0.52; // default: 0.52 (initial X tilt)
+const COLORIZE_MODEL = true; // default: true (height & facet color mapping)
+const CITY_BRIGHTNESS = 1.25; // default: 1.25 (lighting & vertex brightness boost)
+const ROT_Y_SPEED = 0.008; // default: 0.004 (radians per frame around Y axis)
+const INITIAL_ROT_X = 0.2; // default: 0.52 (initial X tilt)
 const INITIAL_ROT_Z = 0.0; // default: 0.0 (initial Z tilt)
-const INITIAL_CAMERA_Z = 15.5; // default: 15.5
+const INITIAL_CAMERA_Z = 22.5; // default: 15.5
 const DRAG_SENSITIVITY = 0.0075; // default: 0.0075
 
 // Micro-hail particle shower parameters (much smaller than 1-2)
@@ -52,23 +58,19 @@ const HAIL_WIND_Z = 0.0003; // default: 0.0003
 const HAIL_MAX_BOUNCES = 5; // default: 5
 const HEIGHTMAP_RES = 96; // default: 96 (fast rooftop collision grid)
 
-// 7 Color Palettes: 5 Adobe Kuler-inspired, 1 Grayscale, 1 Pure B&W
-// [0]=bg, [1]=cityTint, [2]=keyLight, [3]=rimLight, [4]=hail, [5]=grid
+// 5 Color Palettes (Adobe Kuler-inspired)
+// [0]=bg, [1]=cityMid, [2]=keyLight/crown, [3]=rimLight/highrise, [4]=hail, [5]=lowrise, [6]=base/ground
 // 0: Lakefront Storm
 // 1: Terracotta Sunset
 // 2: Nordic Frost
 // 3: Midnight Glass
 // 4: Sunlit Concrete
-// 5: Archival Grayscale
-// 6: Pure Black & White
 const PALETTES = [
-  ["#11161F", "#7A8FA6", "#DCEEFF", "#D97A54", "#F0F8FF", "#2D3B4F"],
-  ["#F0E6DA", "#8C7062", "#FFE6CC", "#3A5A6E", "#FFFFFF", "#CBB8A6"],
-  ["#E6EEF2", "#557285", "#FFFFFF", "#8DB4CC", "#F8FDFF", "#B9CDD9"],
-  ["#0B0E14", "#3B4A6B", "#9AD1FF", "#FF5C8A", "#E0F2FE", "#1E293B"],
-  ["#EBE7DF", "#847D72", "#FFF8EE", "#D96B43", "#FFFFFF", "#C9C2B6"],
-  ["#EAEAEA", "#6B6B6B", "#FFFFFF", "#9E9E9E", "#FFFFFF", "#C4C4C4"],
-  ["#FFFFFF", "#111111", "#FFFFFF", "#888888", "#000000", "#CCCCCC"]
+  ["#11161F", "#4A7C9B", "#F4A261", "#E76F51", "#F0F8FF", "#2A9D8F", "#1B3A4B"],
+  ["#F0E6DA", "#B5654D", "#E9C46A", "#D95D39", "#FFFFFF", "#588157", "#3A5A6E"],
+  ["#E6EEF2", "#457B9D", "#F4A261", "#E63946", "#F8FDFF", "#7FA8B8", "#2B4C5E"],
+  ["#0B0E14", "#2E4A7D", "#38BDF8", "#F472B6", "#E0F2FE", "#1D4ED8", "#16213E"],
+  ["#EBE7DF", "#8D6E63", "#F4A261", "#C84B31", "#FFFFFF", "#5E8C61", "#4A5568"]
 ];
 
 // Deterministic PRNG (Mulberry32)
@@ -96,6 +98,15 @@ function getCanvasSize() {
 }
 
 const host = document.getElementById("canvas-host") || document.body;
+
+// Log uncaught runtime and promise errors to the console
+window.addEventListener("error", (e) => {
+  console.error("[sketch1-3 error]", e.message, e.error || e);
+});
+window.addEventListener("unhandledrejection", (e) => {
+  console.error("[sketch1-3 unhandledrejection]", e.reason);
+});
+
 const statusEl = document.createElement("div");
 statusEl.style.cssText =
   "position:fixed;top:64px;left:50%;transform:translateX(-50%);padding:6px 14px;" +
@@ -103,6 +114,25 @@ statusEl.style.cssText =
   "border-radius:6px;font:12px/1.4 -apple-system,sans-serif;z-index:10;pointer-events:none;";
 statusEl.textContent = "Loading chicago.glb ...";
 document.body.appendChild(statusEl);
+
+// Toggleable shortcuts overlay panel (press H)
+let shortcutsVisible = SHOW_SHORTCUTS;
+const shortcutsEl = document.createElement("div");
+shortcutsEl.style.cssText =
+  "position:fixed;bottom:18px;right:18px;padding:12px 16px;" +
+  "background:rgba(16,20,28,0.88);color:#f0eee9;border:1px solid #3c424f;" +
+  "border-radius:8px;font:12px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;" +
+  "z-index:12;backdrop-filter:blur(6px);min-width:210px;box-shadow:0 8px 24px rgba(0,0,0,0.4);";
+shortcutsEl.style.display = shortcutsVisible ? "block" : "none";
+shortcutsEl.innerHTML =
+  "<div style='font-weight:600;margin-bottom:6px;letter-spacing:0.03em;color:#dceeff;'>Shortcuts</div>" +
+  "<div><kbd style='background:#282e3b;padding:1px 5px;border-radius:3px;border:1px solid #444d61;'>Drag</kbd> &nbsp;Tilt X / Z axes</div>" +
+  "<div><kbd style='background:#282e3b;padding:1px 5px;border-radius:3px;border:1px solid #444d61;'>Scroll</kbd> &nbsp;Zoom in / out</div>" +
+  "<div><kbd style='background:#282e3b;padding:1px 5px;border-radius:3px;border:1px solid #444d61;'>Click</kbd> &nbsp;Cycle 5 palettes</div>" +
+  "<div><kbd style='background:#282e3b;padding:1px 5px;border-radius:3px;border:1px solid #444d61;'>R</kbd> &nbsp;Reset rotation &amp; zoom</div>" +
+  "<div><kbd style='background:#282e3b;padding:1px 5px;border-radius:3px;border:1px solid #444d61;'>V</kbd> &nbsp;Record video (.webm)</div>" +
+  "<div><kbd style='background:#282e3b;padding:1px 5px;border-radius:3px;border:1px solid #444d61;'>H</kbd> &nbsp;Toggle this panel</div>";
+document.body.appendChild(shortcutsEl);
 
 const size = getCanvasSize();
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SAVE_FRAMES });
@@ -114,14 +144,17 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, size.w / size.h, 0.05, 200);
 camera.position.set(0, 0, INITIAL_CAMERA_Z);
 
-const ambLight = new THREE.AmbientLight(0xffffff, 0.72);
+const ambLight = new THREE.AmbientLight(0xffffff, 1.35 * CITY_BRIGHTNESS);
 scene.add(ambLight);
 
-const keyLight = new THREE.DirectionalLight(0xdceeff, 1.45);
+const hemiLight = new THREE.HemisphereLight(0xf4f8ff, 0x6b7b8e, 0.9 * CITY_BRIGHTNESS);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xdceeff, 2.2 * CITY_BRIGHTNESS);
 keyLight.position.set(12, 18, 10);
 scene.add(keyLight);
 
-const rimLight = new THREE.DirectionalLight(0xd97a54, 0.8);
+const rimLight = new THREE.DirectionalLight(0xd97a54, 1.25 * CITY_BRIGHTNESS);
 rimLight.position.set(-14, 10, -12);
 scene.add(rimLight);
 
@@ -133,6 +166,7 @@ scene.add(cityGroup);
 
 let gridHelper = null;
 let loadedMeshes = [];
+let modelLoaded = false;
 let bounds = {
   minX: -5,
   maxX: 5,
@@ -296,21 +330,96 @@ function updateHail() {
   hailMesh.instanceMatrix.needsUpdate = true;
 }
 
+function colorizeCityMeshes() {
+  if (!COLORIZE_MODEL || loadedMeshes.length === 0) return;
+  const pal = PALETTES[PALETTE_INDEX];
+  const cBase = new THREE.Color(pal[6]);
+  const cLow = new THREE.Color(pal[5]);
+  const cMid = new THREE.Color(pal[1]);
+  const cHigh = new THREE.Color(pal[3]);
+  const cCrown = new THREE.Color(pal[2]);
+  const tmpCol = new THREE.Color();
+  const tempV = new THREE.Vector3();
+
+  const savedRot = cityGroup.rotation.clone();
+  cityGroup.rotation.set(0, 0, 0);
+  cityGroup.updateMatrixWorld(true);
+  const invGroup = new THREE.Matrix4().copy(cityGroup.matrixWorld).invert();
+  const localMat = new THREE.Matrix4();
+  const heightSpan = Math.max(0.001, bounds.maxY - bounds.minY);
+  const xzSpan = Math.max(0.001, bounds.maxX - bounds.minX);
+
+  for (let m = 0; m < loadedMeshes.length; m++) {
+    const mesh = loadedMeshes[m];
+    const geo = mesh.geometry;
+    if (!geo || !geo.attributes.position) continue;
+    const pos = geo.attributes.position;
+    let colAttr = geo.attributes.color;
+    if (!colAttr || colAttr.count !== pos.count) {
+      colAttr = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+      geo.setAttribute("color", colAttr);
+    }
+
+    localMat.multiplyMatrices(invGroup, mesh.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      tempV.fromBufferAttribute(pos, i).applyMatrix4(localMat);
+      const t = THREE.MathUtils.clamp((tempV.y - bounds.minY) / heightSpan, 0, 1);
+      // Subtle neighborhood hue shift across X/Z so adjacent blocks read distinctly
+      const band = Math.sin(tempV.x * 1.35 + tempV.z * 0.9) * 0.04;
+      const hNorm = THREE.MathUtils.clamp(Math.pow(t, 0.72) + band, 0, 1);
+
+      if (hNorm < 0.14) {
+        tmpCol.copy(cBase).lerp(cLow, hNorm / 0.14);
+      } else if (hNorm < 0.42) {
+        tmpCol.copy(cLow).lerp(cMid, (hNorm - 0.14) / 0.28);
+      } else if (hNorm < 0.74) {
+        tmpCol.copy(cMid).lerp(cHigh, (hNorm - 0.42) / 0.32);
+      } else {
+        tmpCol.copy(cHigh).lerp(cCrown, (hNorm - 0.74) / 0.26);
+      }
+
+      colAttr.setXYZ(
+        i,
+        Math.min(1, tmpCol.r * CITY_BRIGHTNESS),
+        Math.min(1, tmpCol.g * CITY_BRIGHTNESS),
+        Math.min(1, tmpCol.b * CITY_BRIGHTNESS)
+      );
+    }
+    colAttr.needsUpdate = true;
+
+    if (!mesh.userData.colorizedMat) {
+      mesh.userData.colorizedMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.52,
+        metalness: 0.06
+      });
+      mesh.material = mesh.userData.colorizedMat;
+    }
+  }
+
+  cityGroup.rotation.copy(savedRot);
+  cityGroup.updateMatrixWorld(true);
+}
+
 function applyPalette() {
   const pal = PALETTES[PALETTE_INDEX];
   const bgCol = new THREE.Color(INVERT_BG ? pal[4] : pal[0]);
   scene.background = bgCol;
-  scene.fog = new THREE.FogExp2(bgCol.getHex(), 0.018);
+  scene.fog = new THREE.FogExp2(bgCol.getHex(), 0.008);
 
   keyLight.color.set(pal[2]);
   rimLight.color.set(pal[3]);
   hailMat.color.set(INVERT_BG ? pal[0] : pal[4]);
 
-  const tint = new THREE.Color(pal[1]);
-  for (let i = 0; i < loadedMeshes.length; i++) {
-    const mat = loadedMeshes[i].material;
-    if (mat && mat.color && !mat.map) {
-      mat.color.copy(tint);
+  if (COLORIZE_MODEL) {
+    colorizeCityMeshes();
+  } else {
+    const tint = new THREE.Color(pal[1]);
+    for (let i = 0; i < loadedMeshes.length; i++) {
+      const mat = loadedMeshes[i].material;
+      if (mat && mat.color && !mat.map) {
+        mat.color.copy(tint);
+      }
     }
   }
   if (gridHelper) {
@@ -320,59 +429,66 @@ function applyPalette() {
 
 // --- Load chicago.glb ---
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
 loader.load(
   MODEL_PATH,
   (gltf) => {
-    const model = gltf.scene;
-    const rawBox = new THREE.Box3().setFromObject(model);
-    const rawSize = new THREE.Vector3();
-    const rawCenter = new THREE.Vector3();
-    rawBox.getSize(rawSize);
-    rawBox.getCenter(rawCenter);
+    try {
+      const model = gltf.scene;
+      const rawBox = new THREE.Box3().setFromObject(model);
+      const rawSize = new THREE.Vector3();
+      const rawCenter = new THREE.Vector3();
+      rawBox.getSize(rawSize);
+      rawBox.getCenter(rawCenter);
 
-    const maxSpan = Math.max(rawSize.x, rawSize.z, rawSize.y, 0.001);
-    const normScale = MODEL_TARGET_SIZE / maxSpan;
-    model.scale.setScalar(normScale);
-    model.position.set(
-      -rawCenter.x * normScale,
-      -rawCenter.y * normScale,
-      -rawCenter.z * normScale
-    );
+      const maxSpan = Math.max(rawSize.x, rawSize.z, rawSize.y, 0.001);
+      const normScale = MODEL_TARGET_SIZE / maxSpan;
+      model.scale.setScalar(normScale);
+      model.position.set(
+        -rawCenter.x * normScale,
+        -rawCenter.y * normScale,
+        -rawCenter.z * normScale
+      );
 
-    model.traverse((child) => {
-      if (child.isMesh) {
-        loadedMeshes.push(child);
+      model.traverse((child) => {
+        if (child.isMesh) {
+          loadedMeshes.push(child);
+        }
+      });
+
+      cityGroup.add(model);
+
+      // Temporarily reset rotation to sample heightmap in clean city-local coords
+      const savedRot = cityGroup.rotation.clone();
+      cityGroup.rotation.set(0, 0, 0);
+      cityGroup.updateMatrixWorld(true);
+      buildHeightmapFromModel(model);
+      cityGroup.rotation.copy(savedRot);
+
+      if (SHOW_GRID) {
+        gridHelper = new THREE.GridHelper(MODEL_TARGET_SIZE * 1.1, 20, 0x445566, 0x223344);
+        gridHelper.position.y = bounds.baseY;
+        cityGroup.add(gridHelper);
       }
-    });
 
-    cityGroup.add(model);
-
-    // Temporarily reset rotation to sample heightmap in clean city-local coords
-    const savedRot = cityGroup.rotation.clone();
-    cityGroup.rotation.set(0, 0, 0);
-    cityGroup.updateMatrixWorld(true);
-    buildHeightmapFromModel(model);
-    cityGroup.rotation.copy(savedRot);
-
-    if (SHOW_GRID) {
-      gridHelper = new THREE.GridHelper(MODEL_TARGET_SIZE * 1.1, 20, 0x445566, 0x223344);
-      gridHelper.position.y = bounds.baseY;
-      cityGroup.add(gridHelper);
+      initHail();
+      applyPalette();
+      modelLoaded = true;
+      statusEl.style.display = "none";
+    } catch (err) {
+      console.error("[sketch1-3] Error processing loaded GLB:", err);
+      statusEl.textContent = "Error processing " + MODEL_PATH + " (check console)";
     }
-
-    initHail();
-    applyPalette();
-    statusEl.style.display = "none";
   },
   (evt) => {
     if (evt.total > 0) {
       const pct = Math.round((evt.loaded / evt.total) * 100);
-      statusEl.textContent = "Loading chicago.glb ... " + pct + "%";
+      statusEl.textContent = "Loading " + MODEL_PATH + " ... " + pct + "%";
     }
   },
   (err) => {
-    console.error("Failed to load chicago.glb:", err);
-    statusEl.textContent = "Error loading chicago.glb (check console)";
+    console.error("[sketch1-3] Failed to load " + MODEL_PATH + ":", err);
+    statusEl.textContent = "Error loading " + MODEL_PATH + " (check console)";
   }
 );
 
@@ -428,6 +544,11 @@ window.addEventListener("keydown", (e) => {
     cityGroup.rotation.y = 0;
     cityGroup.rotation.z = INITIAL_ROT_Z;
     camera.position.z = INITIAL_CAMERA_Z;
+  } else if (e.key === "v" || e.key === "V") {
+    toggleVideoRecording();
+  } else if (e.key === "h" || e.key === "H") {
+    shortcutsVisible = !shortcutsVisible;
+    shortcutsEl.style.display = shortcutsVisible ? "block" : "none";
   }
 });
 
@@ -443,14 +564,103 @@ initHail();
 applyPalette();
 
 let frameCounter = 0;
+let savedFrameCounter = 0;
+let mediaRecorder = null;
+let recordedChunks = [];
+let recordedFrames = 0;
+let isRecording = false;
+
+function getSupportedWebmMime() {
+  const candidates = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+  for (let i = 0; i < candidates.length; i++) {
+    if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(candidates[i])) {
+      return candidates[i];
+    }
+  }
+  return "";
+}
+
+function toggleVideoRecording() {
+  if (isRecording && mediaRecorder) {
+    mediaRecorder.stop();
+    return;
+  }
+  if (typeof MediaRecorder === "undefined" || !renderer.domElement.captureStream) {
+    console.error("[sketch1-3] MediaRecorder / captureStream is not supported in this browser.");
+    statusEl.style.display = "block";
+    statusEl.textContent = "Video recording not supported in this browser.";
+    return;
+  }
+
+  recordedChunks = [];
+  recordedFrames = 0;
+  const stream = renderer.domElement.captureStream(ANIMATION_SPEED);
+  const mimeType = getSupportedWebmMime();
+  mediaRecorder = mimeType
+    ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6000000 })
+    : new MediaRecorder(stream);
+
+  mediaRecorder.ondataavailable = (evt) => {
+    if (evt.data && evt.data.size > 0) {
+      recordedChunks.push(evt.data);
+    }
+  };
+
+  mediaRecorder.onstop = () => {
+    isRecording = false;
+    const blob = new Blob(recordedChunks, { type: mimeType || "video/webm" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.download = "chicago-city-" + Date.now() + ".webm";
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    statusEl.style.display = "block";
+    statusEl.textContent = "Saved video (" + recordedFrames + " frames).";
+    setTimeout(() => {
+      if (!isRecording && !SAVE_FRAMES) statusEl.style.display = "none";
+    }, 3500);
+  };
+
+  mediaRecorder.start();
+  isRecording = true;
+  statusEl.style.display = "block";
+  statusEl.textContent = "Recording video 0 / " + MAX_FRAMES + " (press V to stop)";
+}
+
+function saveCurrentFrame(num) {
+  const link = document.createElement("a");
+  link.download = "frame-" + String(num).padStart(4, "0") + ".png";
+  link.href = renderer.domElement.toDataURL("image/png");
+  link.click();
+}
+
 function animate() {
-  if (SAVE_FRAMES && frameCounter >= MAX_FRAMES) return;
+  if (SAVE_FRAMES && savedFrameCounter >= MAX_FRAMES) return;
   requestAnimationFrame(animate);
   frameCounter++;
 
   cityGroup.rotation.y += ROT_Y_SPEED;
   updateHail();
   renderer.render(scene, camera);
+
+  if (isRecording) {
+    recordedFrames++;
+    statusEl.textContent = "Recording video " + recordedFrames + " / " + MAX_FRAMES + " (press V to stop)";
+    if (recordedFrames >= MAX_FRAMES && mediaRecorder && mediaRecorder.state === "recording") {
+      mediaRecorder.stop();
+    }
+  }
+
+  if (SAVE_FRAMES && modelLoaded) {
+    savedFrameCounter++;
+    saveCurrentFrame(savedFrameCounter);
+    statusEl.style.display = "block";
+    statusEl.textContent = "Saving frame " + savedFrameCounter + " / " + MAX_FRAMES;
+    if (savedFrameCounter >= MAX_FRAMES) {
+      statusEl.textContent = "Saved " + MAX_FRAMES + " frames.";
+    }
+  }
 
   // Respect ANIMATION_SPEED softly only if needed; default runs full display refresh
   void ANIMATION_SPEED;

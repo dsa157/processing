@@ -35,22 +35,18 @@ const HEADLAMP_ALPHA = 175; // default: 175
 const ZONE_RING_ALPHA = 28; // default: 28
 const PARALLEL_OFFSET_PX = 3.5; // default: 3.5
 
-// 7 Color Palettes: 5 Adobe Kuler-inspired, 1 Grayscale, 1 Pure B&W
+// 5 Color Palettes (Adobe Kuler-inspired)
 // 0: Underground Classic
 // 1: Terracotta Atlas
 // 2: Nordic Metro
 // 3: Midnight Signal
 // 4: Citrus Diagram
-// 5: Archival Grayscale
-// 6: Pure Black & White
 const PALETTES = [
   ["#F4F1EA", "#DC241F", "#003688", "#00782A", "#FFD329", "#9B0056", "#87B6CE"],
   ["#F6EFE2", "#C84B31", "#2D4263", "#4F6F52", "#D9A05B", "#7D3C5C", "#B8C7C4"],
   ["#EEF2F3", "#D94E4E", "#1F4E79", "#2E8B78", "#E5B24C", "#6C5B7B", "#B3CBD6"],
   ["#12161F", "#FF4D4D", "#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#233447"],
-  ["#FAF7EE", "#E63946", "#1D3557", "#2A9D8F", "#F4A261", "#6D597A", "#A8DADC"],
-  ["#EFEFEF", "#1A1A1A", "#3D3D3D", "#606060", "#828282", "#A3A3A3", "#CFCFCF"],
-  ["#FFFFFF", "#000000", "#000000", "#000000", "#000000", "#000000", "#000000"]
+  ["#FAF7EE", "#E63946", "#1D3557", "#2A9D8F", "#F4A261", "#6D597A", "#A8DADC"]
 ];
 
 let linesData = [];
