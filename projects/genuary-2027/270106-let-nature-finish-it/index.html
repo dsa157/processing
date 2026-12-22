@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genuary 2027 — Day 6: Let Nature Finish It</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #141414;
+      color: #f0ece1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 12px;
+      gap: 10px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+      max-width: 800px;
+      font-size: 12px;
+    }
+    select {
+      background: #222;
+      color: #f0ece1;
+      border: 1px solid #444;
+      padding: 6px 10px;
+      font-family: inherit;
+      font-size: 12px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .hint { color: #8c8c8c; font-size: 11px; }
+    main { display: flex; justify-content: center; align-items: center; }
+    canvas { display: block; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45); }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
+  <script src="weather-icons.js"></script>
+</head>
+<body>
+  <header>
+    <label for="sketch-select">Genuary 2027 · Day 6</label>
+    <select id="sketch-select"></select>
+    <span class="hint">Click canvas to cycle palettes · Serve locally for cities.json</span>
+  </header>
+  <main id="canvas-host"></main>
+
+  <script>
+    const SKETCHES = [
+      { id: "1-1", title: "Rain-Washed Cyanotype Ledger", file: "sketch1-1-cyanotype-ledger.js" },
+      { id: "1-2", title: "Split-Flap Erosion Monolith", file: "sketch1-2-split-flap-monolith.js" },
+      { id: "1-3", title: "Single-Path Barometric Weave", file: "sketch1-3-barometric-weave.js" },
+      { id: "1-4", title: "Stratigraphic Weather Almanac", file: "sketch1-4-stratigraphic-almanac.js" },
+      { id: "1-5", title: "Solarized Risograph Overprint", file: "sketch1-5-risograph-overprint.js" },
+      { id: "1-6", title: "Chladni Condensation Plate", file: "sketch1-6-chladni-plate.js" },
+      { id: "1-7", title: "Concrete Poetry Monsoon", file: "sketch1-7-concrete-monsoon.js" },
+      { id: "1-8", title: "Verlet Laundry Line Across Latitudes", file: "sketch1-8-verlet-laundry.js" },
+      { id: "1-9", title: "Sun-Bleached Sundial Volvelle", file: "sketch1-9-sundial-volvelle.js" },
+      { id: "1-10", title: "Mezzotint Frost Scrapings", file: "sketch1-10-mezzotint-frost.js" },
+      { id: "1-11", title: "Harmonograph Isobar Duet", file: "sketch1-11-harmonograph-duet.js" },
+      { id: "1-12", title: "Jacquard Weather Loom", file: "sketch1-12-jacquard-loom.js" },
+      { id: "1-13", title: "Op Art Heat-Haze Moire", file: "sketch1-13-op-art-moire.js" },
+      { id: "1-14", title: "Sumi-e Ink Rain Palimpsest", file: "sketch1-14-sumie-palimpsest.js" },
+      { id: "1-15", title: "Sweep-Line Dawn Terminator", file: "sketch1-15-dawn-terminator.js" },
+      { id: "1-16", title: "Woodblock Squall Hatching", file: "sketch1-16-woodblock-squall.js" },
+      { id: "1-17", title: "Hilbert Humidity Atlas", file: "sketch1-17-hilbert-atlas.js" },
+      { id: "1-18", title: "Rigid-Body Hailstone Typography", file: "sketch1-18-hailstone-type.js" },
+      { id: "1-19", title: "Medial-Axis Fog Skeletons", file: "sketch1-19-fog-skeletons.js" },
+      { id: "1-20", title: "Isometric Glass Terrariums", file: "sketch1-20-glass-terrariums.js" },
+      { id: "1-21", title: "Caustic Puddle Reflections", file: "sketch1-21-caustic-puddle.js" },
+      { id: "1-22", title: "Minimum Spanning Storm Front", file: "sketch1-22-mst-storm-front.js" },
+      { id: "1-23", title: "Suprematist Thermal Drift", file: "sketch1-23-suprematist-drift.js" },
+      { id: "1-24", title: "Girih Night-Sky Tessellation", file: "sketch1-24-girih-tessellation.js" },
+      { id: "1-25", title: "Slit-Scan Horizon Ledger", file: "sketch1-25-slit-scan-triptych.js" },
+      { id: "1-26", title: "Lichen & Salt-Ring Specimen Dish", file: "sketch1-26-lichen-specimen.js" }
+    ];
+
+    (async () => {
+      const checks = await Promise.all(
+        SKETCHES.map(async (s) => {
+          try {
+            const res = await fetch(s.file + "?v=" + Date.now(), { method: "HEAD", cache: "no-store" });
+            return res.ok ? s : null;
+          } catch (_) {
+            return s;
+          }
+        })
+      );
+      const available = checks.filter(Boolean);
+      const select = document.getElementById("sketch-select");
+      available.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.file;
+        opt.textContent = s.id + " — " + s.title;
+        select.appendChild(opt);
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("sketch");
+      const currentFile = available.some((s) => s.file === requested)
+        ? requested
+        : (available[0] ? available[0].file : "");
+
+      if (currentFile) {
+        select.value = currentFile;
+        const scriptEl = document.createElement("script");
+        scriptEl.src = currentFile + "?v=" + Date.now();
+        document.body.appendChild(scriptEl);
+      }
+
+      select.addEventListener("change", () => {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("sketch", select.value);
+        window.location.href = nextUrl.toString();
+      });
+    })();
+  </script>
+</body>
+</html>
