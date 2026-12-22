@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Genuary 2027 — Day 3: A New Tool in the Toolbox (Three.js + MediaPipe)</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #141312;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    #toolbar {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top, 10px));
+      left: max(10px, env(safe-area-inset-left, 10px));
+      right: max(10px, env(safe-area-inset-right, 10px));
+      z-index: 999;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      width: fit-content;
+      max-width: calc(100vw - 20px);
+      box-sizing: border-box;
+      background: rgba(18, 18, 18, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      padding: 6px 8px;
+      color: #f0ebe1;
+      font-size: 12px;
+    }
+    #sketchSelect {
+      background: #1e1e1e;
+      color: #f0ebe1;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 4px 8px;
+      font: 12px/1.2 inherit;
+      max-width: min(320px, calc(100vw - 140px));
+      flex: 1 1 160px;
+    }
+    #hint {
+      position: fixed;
+      bottom: max(12px, env(safe-area-inset-bottom, 12px));
+      left: max(12px, env(safe-area-inset-left, 12px));
+      z-index: 20;
+      color: rgba(240, 235, 225, 0.7);
+      background: rgba(18, 18, 18, 0.7);
+      padding: 4px 8px;
+      font-size: 11px;
+      pointer-events: none;
+    }
+    @media (max-width: 600px) {
+      #hint { display: none; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="toolbar">
+    <label for="sketchSelect">Sketch:</label>
+    <select id="sketchSelect"></select>
+  </div>
+  <div id="hint">Click canvas to cycle palette · Live Cam toggle in top bar</div>
+
+  <script>
+    const SKETCHES = [
+      { id: '1-1', title: "Verlet Cat's Cradle Loom", file: 'sketch1-1-verlet-cats-cradle.js' },
+      { id: '1-2', title: 'Engraved Low-Poly Bust', file: 'sketch1-2-engraved-lowpoly-bust.js' },
+      { id: '1-3', title: 'Armillary Gaze Orrery', file: 'sketch1-3-armillary-gaze-orrery.js' },
+      { id: '1-4', title: 'Euclidean Measure & Compass', file: 'sketch1-4-euclidean-compass.js' },
+      { id: '1-5', title: 'Topographic Moiré Veil', file: 'sketch1-5-topographic-moire-veil.js' },
+      { id: '1-6', title: 'Risograph Hand Palimpsest', file: 'sketch1-6-risograph-hand-palimpsest.js' },
+      { id: '1-7', title: 'Platonic Dual Cage', file: 'sketch1-7-platonic-dual-cage.js' },
+      { id: '1-8', title: 'Chladni Palm Membranes', file: 'sketch1-8-chladni-palm-membranes.js' },
+      { id: '1-9', title: 'Sashiko Thread Mask', file: 'sketch1-9-sashiko-thread-mask.js' },
+      { id: '1-10', title: 'Swiss Portrait Telemetry Grid', file: 'sketch1-10-swiss-telemetry-grid.js' },
+      { id: '1-11', title: 'MST Sigil Constellations', file: 'sketch1-11-mst-sigil-constellations.js' },
+      { id: '1-12', title: 'Slit-Scan Head Stratigraphy', file: 'sketch1-12-slit-scan-stratigraphy.js' },
+      { id: '1-13', title: 'Origami Gesture Hinge', file: 'sketch1-13-origami-gesture-hinge.js' },
+      { id: '1-14', title: 'Alchemical Sigil Corona', file: 'sketch1-14-alchemical-sigil-corona.js' },
+      { id: '1-15', title: 'Caustic Ribbon Cradle', file: 'sketch1-15-caustic-ribbon-cradle.js' },
+      { id: '1-16', title: 'De Stijl Facial Partition', file: 'sketch1-16-de-stijl-facial-partition.js' },
+      { id: '1-17', title: 'Chronophoto Motion Study', file: 'sketch1-17-chronophoto-study.js' },
+      { id: '1-18', title: 'Harmonograph Cradle Trace', file: 'sketch1-18-harmonograph-cradle.js' },
+      { id: '1-19', title: 'Gaze-Carved Mezzotint', file: 'sketch1-19-gaze-mezzotint.js' },
+      { id: '1-20', title: 'Girih Palm Tessellation', file: 'sketch1-20-girih-palm-tessellation.js' },
+      { id: '1-21', title: 'Cubist Facet Diptych', file: 'sketch1-21-cubist-facet-diptych.js' },
+      { id: '1-22', title: 'Blueprint Sweep-Line Web', file: 'sketch1-22-blueprint-sweep-line.js' },
+      { id: '1-23', title: 'Botanical Cranial Diagram', file: 'sketch1-23-botanical-cranial-diagram.js' },
+      { id: '1-24', title: 'Concrete Poetry Threads', file: 'sketch1-24-concrete-poetry-threads.js' },
+      { id: '1-25', title: 'Swirling Finger Comet Trail', file: 'sketch1-25-comet-finger-trail.js' },
+      { id: '1-26', title: 'Plotter Elevation Face', file: 'sketch1-26-plotter-elevation-face.js' },
+      { id: '1-27', title: 'Suprematist Totem Balance', file: 'sketch1-27-suprematist-totem-balance.js' },
+    ];
+
+    async function init() {
+      const checks = await Promise.all(
+        SKETCHES.map(async (s) => {
+          try {
+            const res = await fetch(s.file + '?v=' + Date.now(), { method: 'HEAD', cache: 'no-store' });
+            return res.ok ? s : null;
+          } catch {
+            return s;
+          }
+        })
+      );
+      const available = checks.filter(Boolean);
+      const select = document.getElementById('sketchSelect');
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get('sketch');
+      const active = available.find((s) => s.file === requested) || available[0];
+
+      for (const s of available) {
+        const opt = document.createElement('option');
+        opt.value = s.file;
+        opt.textContent = `${s.id}: ${s.title}`;
+        if (active && s.file === active.file) opt.selected = true;
+        select.appendChild(opt);
+      }
+
+      select.addEventListener('change', () => {
+        const url = new URL(window.location.href);
+        url.searchParams.set('sketch', select.value);
+        window.location.href = url.toString();
+      });
+
+      if (active) {
+        const scriptEl = document.createElement('script');
+        scriptEl.type = 'module';
+        scriptEl.src = active.file + '?v=' + Date.now();
+        document.body.appendChild(scriptEl);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
