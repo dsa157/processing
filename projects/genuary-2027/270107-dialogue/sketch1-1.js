@@ -13,7 +13,7 @@
  *   - Press 's': Save a PNG snapshot
  *   - Press 'i': Toggle INVERT_BG
  *
- * Version: 2026.12.23.09.16.53
+ * Version: 2026.12.23.10.16.10
  *
  * Contents:
  *   1. Parameters & Configuration
@@ -35,13 +35,18 @@ let SEED = 270107; // default: 270107
 // Canvas & Layout
 const MAX_WIDTH = 800; // default: 800
 const MAX_HEIGHT = 800; // default: 800
-const PADDING = 40; // default: 40
+const PADDING = 5; // default: 40
 let INVERT_BG = false; // default: false
 
 // Animation & Export
 const MAX_FRAMES = 900; // default: 900
 const SAVE_FRAMES = false; // default: false
+let RECORD_VIDEO = false; // default: false (records canvas to .webm via MediaRecorder)
 const ANIMATION_SPEED = 30; // default: 30 (target FPS)
+
+// Mobile View Preview Dimensions
+const MOBILE_VIEW_WIDTH = 390; // default: 390
+const MOBILE_VIEW_HEIGHT = 760; // default: 760
 
 // Source SVGs & Geometry (both normalized so body width ≈ 100 units)
 const SVG_SOURCES = [
@@ -201,6 +206,13 @@ let sketchHeight = MAX_HEIGHT;
 let bgHex = "#FAF3E0";
 let inkHex = "#1B1B1E";
 let animStartFrame = 0;
+let mobileViewEnabled = false;
+let canvasEl = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let lastRecordedBlob = null;
+let lastRecordedFilename = "";
+let isRecordingVideo = false;
 
 // =============================================================================
 // 4. p5.js LIFECYCLE
@@ -212,7 +224,9 @@ function setup() {
   sketchHeight = dims.h;
 
   const cnv = createCanvas(sketchWidth, sketchHeight);
-  cnv.parent(document.body);
+  const stageEl = document.getElementById("sketch-stage") || document.body;
+  cnv.parent(stageEl);
+  canvasEl = cnv.elt;
   pixelDensity(min(window.devicePixelRatio || 1, 2));
   frameRate(ANIMATION_SPEED);
   angleMode(DEGREES);
@@ -234,6 +248,26 @@ function setup() {
 
   applyPalette();
   generateBubbles();
+
+  // Expose controls for index.html footer (mobile view & video recording)
+  window.setMobileView = setMobileView;
+  window.dialogueRecorder = {
+    start: startVideoRecording,
+    stop: stopVideoRecording,
+    isRecording: function () {
+      return isRecordingVideo;
+    },
+    getLastBlob: function () {
+      return lastRecordedBlob;
+    },
+    getLastFilename: function () {
+      return lastRecordedFilename;
+    }
+  };
+
+  if (RECORD_VIDEO) {
+    startVideoRecording();
+  }
 }
 
 function draw() {
@@ -293,9 +327,102 @@ function windowResized() {
 }
 
 function computeCanvasSize() {
+  const footerH = 56;
+  const availH = max(280, windowHeight - footerH);
+  if (mobileViewEnabled) {
+    const scaleFit = min(1, windowWidth / MOBILE_VIEW_WIDTH, availH / MOBILE_VIEW_HEIGHT);
+    return {
+      w: round(MOBILE_VIEW_WIDTH * scaleFit),
+      h: round(MOBILE_VIEW_HEIGHT * scaleFit)
+    };
+  }
   const w = min(windowWidth, MAX_WIDTH);
-  const h = min(windowHeight, MAX_HEIGHT);
+  const h = min(availH, MAX_HEIGHT);
   return { w: max(w, 280), h: max(h, 280) };
+}
+
+function setMobileView(enabled) {
+  mobileViewEnabled = Boolean(enabled);
+  const dims = computeCanvasSize();
+  sketchWidth = dims.w;
+  sketchHeight = dims.h;
+  resizeCanvas(sketchWidth, sketchHeight);
+  generateBubbles();
+}
+
+function pickSupportedWebmMime() {
+  const candidates = [
+    "video/webm;codecs=vp9",
+    "video/webm;codecs=vp8",
+    "video/webm"
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported(candidates[i])) {
+      return candidates[i];
+    }
+  }
+  return "";
+}
+
+function startVideoRecording() {
+  if (!canvasEl || isRecordingVideo) return false;
+  if (!window.MediaRecorder || typeof canvasEl.captureStream !== "function") {
+    console.warn("MediaRecorder / captureStream not supported in this browser.");
+    return false;
+  }
+
+  const stream = canvasEl.captureStream(ANIMATION_SPEED);
+  const mimeType = pickSupportedWebmMime();
+  const options = mimeType ? { mimeType: mimeType } : undefined;
+
+  recordedChunks = [];
+  mediaRecorder = new MediaRecorder(stream, options);
+
+  mediaRecorder.ondataavailable = function (event) {
+    if (event.data && event.data.size > 0) {
+      recordedChunks.push(event.data);
+    }
+  };
+
+  mediaRecorder.onstop = function () {
+    const blobType = mimeType || "video/webm";
+    lastRecordedBlob = new Blob(recordedChunks, { type: blobType });
+    lastRecordedFilename = "dialogue_" + SEED + ".webm";
+    isRecordingVideo = false;
+    RECORD_VIDEO = false;
+
+    const url = URL.createObjectURL(lastRecordedBlob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = lastRecordedFilename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1500);
+
+    if (typeof window.onDialogueRecordingStateChange === "function") {
+      window.onDialogueRecordingStateChange(false, lastRecordedFilename);
+    }
+  };
+
+  mediaRecorder.start();
+  isRecordingVideo = true;
+  RECORD_VIDEO = true;
+
+  if (typeof window.onDialogueRecordingStateChange === "function") {
+    window.onDialogueRecordingStateChange(true, "");
+  }
+  return true;
+}
+
+function stopVideoRecording() {
+  if (mediaRecorder && isRecordingVideo) {
+    mediaRecorder.stop();
+    return true;
+  }
+  return false;
 }
 
 // =============================================================================
@@ -683,6 +810,26 @@ function mousePressed() {
   PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
   applyPalette();
   generateBubbles();
+
+  // Expose controls for index.html footer (mobile view & video recording)
+  window.setMobileView = setMobileView;
+  window.dialogueRecorder = {
+    start: startVideoRecording,
+    stop: stopVideoRecording,
+    isRecording: function () {
+      return isRecordingVideo;
+    },
+    getLastBlob: function () {
+      return lastRecordedBlob;
+    },
+    getLastFilename: function () {
+      return lastRecordedFilename;
+    }
+  };
+
+  if (RECORD_VIDEO) {
+    startVideoRecording();
+  }
 }
 
 function keyPressed() {
