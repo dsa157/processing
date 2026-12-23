@@ -4,7 +4,7 @@
  * A network graph where data packets travel along edges; a worm 
  * hijacks the paths, devouring packets and turning working nodes 
  * into dead zones 
- * Version: 2026.12.22.06.19.00
+ * Version: 2026.12.23.16.00.00
  */
 
 const SEED = 316; // Default: 316
@@ -56,22 +56,31 @@ let blackoutTimer = 0;
 let pauseTimer = 0;
 
 function setup() {
-  const w = Math.min(windowWidth, MAX_WIDTH);
-  const h = Math.min(windowHeight, MAX_HEIGHT);
+  const isMobile = localStorage.getItem("cc_mobile_view") === "true";
+  const w = isMobile ? 480 : Math.min(windowWidth, MAX_WIDTH);
+  const h = isMobile ? 800 : Math.min(windowHeight, MAX_HEIGHT);
   createCanvas(w, h);
   frameRate(ANIMATION_SPEED);
   randomSeed(SEED);
   noiseSeed(SEED);
   buildGraph();
+  window.addEventListener("mobileviewchange", () => {
+    blackoutTimer = 0;
+    pauseTimer = 0;
+    randomSeed(SEED);
+    noiseSeed(SEED);
+    buildGraph();
+  });
 }
 
 function buildGraph() {
   nodes = [];
   edges = [];
+  const margin = PADDING + 24;
   for (let i = 0; i < NODE_COUNT; i++) {
     nodes.push({
-      x: random(PADDING + 40, width - PADDING - 40),
-      y: random(PADDING + 40, height - PADDING - 40),
+      x: random(margin, width - margin),
+      y: random(margin, height - margin),
       infected: false,
       health: 1.0,
       pulseOffset: random(1)
@@ -270,6 +279,8 @@ function mouseMoved() {
   }
 }
 
-function mousePressed() {
+function mousePressed(event) {
+  if (event && event.target && event.target.tagName !== "CANVAS") return;
+  if (mouseX < 0 || mouseX > width || mouseY < 0 || mouseY > height) return;
   PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
 }

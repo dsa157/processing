@@ -3,7 +3,7 @@
  * Genuary 2027 - Day 2: Y2K Bug
  * A glowing worm tunnels through a curved, scanline-heavy binary terminal,
  * leaving burnt-in phosphor trails that slowly fade.
- * Version: 2026.12.22.06.27.00
+ * Version: 2026.12.23.15.54.00
  */
 
 const SEED = 305; // Default: 305
@@ -23,6 +23,8 @@ const WORM_SPEED = 6.5; // Default: 6.5
 const TRAIL_DECAY = 0.02; // Default: 0.02
 const MOUSE_IDLE_FRAMES = 30; // Default: 30
 const RESET_FADE_FRAMES = 60; // Default: 60
+const BEZEL_RADIUS = 28; // Default: 28
+const BEZEL_STROKE = 12; // Default: 12
 
 // Palettes:
 // 0: CRT Phosphor Green (Kuler)
@@ -50,8 +52,9 @@ let lastMouseMoveFrame = -999;
 let resetTimer = 0;
 
 function setup() {
-  const w = Math.min(windowWidth, MAX_WIDTH);
-  const h = Math.min(windowHeight, MAX_HEIGHT);
+  const isMobile = localStorage.getItem("cc_mobile_view") === "true";
+  const w = isMobile ? 480 : Math.min(windowWidth, MAX_WIDTH);
+  const h = isMobile ? 800 : Math.min(windowHeight, MAX_HEIGHT);
   createCanvas(w, h);
   frameRate(ANIMATION_SPEED);
   randomSeed(SEED);
@@ -59,16 +62,34 @@ function setup() {
   textFont("monospace");
   textAlign(CENTER, CENTER);
   initTerminal();
+  window.addEventListener("mobileviewchange", () => {
+    resetTimer = 0;
+    targetCell = null;
+    initTerminal();
+  });
+}
+
+function insideRoundedRect(px, py, x, y, w, h, r) {
+  const rx = Math.max(x + r, Math.min(px, x + w - r));
+  const ry = Math.max(y + r, Math.min(py, y + h - r));
+  return Math.hypot(px - rx, py - ry) <= r;
 }
 
 function initTerminal() {
   wx = width * 0.5;
   wy = height * 0.5;
   wormTrail = [];
+  targetCell = null;
   bitCells = [];
-  const margin = PADDING + 14;
-  for (let y = margin; y <= height - margin; y += CELL_SIZE) {
-    for (let x = margin; x <= width - margin; x += CELL_SIZE) {
+  const inset = PADDING + BEZEL_STROKE * 0.5 + 8;
+  const rx = inset;
+  const ry = inset;
+  const rw = width - inset * 2;
+  const rh = height - inset * 2;
+  const innerR = Math.max(0, BEZEL_RADIUS - BEZEL_STROKE * 0.5);
+  for (let y = ry + CELL_SIZE * 0.5; y <= ry + rh - CELL_SIZE * 0.5; y += CELL_SIZE) {
+    for (let x = rx + CELL_SIZE * 0.5; x <= rx + rw - CELL_SIZE * 0.5; x += CELL_SIZE) {
+      if (!insideRoundedRect(x, y, rx, ry, rw, rh, innerR)) continue;
       bitCells.push({
         x,
         y,
@@ -182,8 +203,8 @@ function draw() {
   }
   noFill();
   stroke(pal[4]);
-  strokeWeight(12);
-  rect(PADDING, PADDING, width - PADDING * 2, height - PADDING * 2, 28);
+  strokeWeight(BEZEL_STROKE);
+  rect(PADDING, PADDING, width - PADDING * 2, height - PADDING * 2, BEZEL_RADIUS);
 
   if (remaining === 0) {
     resetTimer++;
@@ -213,6 +234,8 @@ function mouseMoved() {
   }
 }
 
-function mousePressed() {
+function mousePressed(event) {
+  if (event && event.target && event.target.tagName !== "CANVAS") return;
+  if (mouseX < 0 || mouseX > width || mouseY < 0 || mouseY > height) return;
   PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
 }

@@ -3,7 +3,7 @@
  * Genuary 2027 - Day 2: Y2K Bug
  * C++ time-handling code (tm_year) renders on screen; a beetle eats
  * individual characters, cascading lines down when it eats ';' or '{' / '}'.
- * Version: 2026.12.22.06.22.06
+ * Version: 2026.12.23.16.06.00
  */
 
 const SEED = 406; // Default: 406
@@ -50,10 +50,12 @@ const PALETTES = [
 
 let chars = [];
 let bx, by;
+let currentFontSize = 19;
 
 function setup() {
-  const w = Math.min(windowWidth, MAX_WIDTH);
-  const h = Math.min(windowHeight, MAX_HEIGHT);
+  const isMobile = localStorage.getItem("cc_mobile_view") === "true";
+  const w = isMobile ? 480 : Math.min(windowWidth, MAX_WIDTH);
+  const h = isMobile ? 800 : Math.min(windowHeight, MAX_HEIGHT);
   createCanvas(w, h);
   frameRate(ANIMATION_SPEED);
   randomSeed(SEED);
@@ -61,18 +63,30 @@ function setup() {
   textFont("monospace");
   textAlign(LEFT, CENTER);
   initCode();
+  window.addEventListener("mobileviewchange", () => {
+    initCode();
+  });
 }
 
 function initCode() {
   chars = [];
-  const startY = PADDING + 70;
-  const lineH = 54;
+  const innerW = width - PADDING * 2;
+  const innerH = height - PADDING * 2;
+  const maxCols = Math.max(...SRC_LINES.map((l) => l.length));
+  const charStep = Math.min(20, innerW / maxCols);
+  currentFontSize = Math.max(10, Math.min(19, charStep * 0.98));
+  const lineH = Math.min(54, innerH / SRC_LINES.length);
+  const blockW = maxCols * charStep;
+  const blockH = (SRC_LINES.length - 1) * lineH;
+  const startX = (width - blockW) * 0.5;
+  const startY = (height - blockH) * 0.5;
+
   for (let r = 0; r < SRC_LINES.length; r++) {
     const lineStr = SRC_LINES[r];
     for (let c = 0; c < lineStr.length; c++) {
       chars.push({
         ch: lineStr[c],
-        x: PADDING + 28 + c * 20,
+        x: startX + c * charStep,
         y: startY + r * lineH,
         row: r,
         eaten: false,
@@ -85,17 +99,36 @@ function initCode() {
   by = height * 0.5;
 }
 
+function findNearestLiveChar(x, y) {
+  let best = null;
+  let bestD = Infinity;
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (ch.eaten || ch.falling || ch.ch === " ") continue;
+    const d = dist(x, y, ch.x, ch.y);
+    if (d < bestD) {
+      bestD = d;
+      best = ch;
+    }
+  }
+  return best;
+}
+
 function draw() {
   const pal = PALETTES[PALETTE_INDEX];
   background(INVERT_BG ? pal[4] : pal[0]);
 
-  const a = noise(frameCount * 0.03) * TWO_PI * 2;
-  bx = constrain(bx + Math.cos(a) * 5.2, PADDING + 20, width - PADDING - 20);
-  by = constrain(by + Math.sin(a) * 5.2, PADDING + 20, height - PADDING - 20);
+  const target = findNearestLiveChar(bx, by);
+  const baseAng = target
+    ? Math.atan2(target.y - by, target.x - bx)
+    : noise(frameCount * 0.03) * TWO_PI * 2;
+  const wobble = (noise(frameCount * 0.08) - 0.5) * 0.55;
+  bx = constrain(bx + Math.cos(baseAng + wobble) * 5.2, PADDING + 16, width - PADDING - 16);
+  by = constrain(by + Math.sin(baseAng + wobble) * 5.2, PADDING + 16, height - PADDING - 16);
 
   let remaining = 0;
   noStroke();
-  textSize(19);
+  textSize(currentFontSize);
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i];
     if (ch.eaten) continue;
@@ -141,6 +174,8 @@ function draw() {
   }
 }
 
-function mousePressed() {
+function mousePressed(event) {
+  if (event && event.target && event.target.tagName !== "CANVAS") return;
+  if (mouseX < 0 || mouseX > width || mouseY < 0 || mouseY > height) return;
   PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
 }
