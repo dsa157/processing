@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Genuary 2027 — Day 3: A New Tool in the Toolbox (Three.js + MediaPipe)</title>
+  <title>Genuary 2027 — Day 3: A New Tool in the Toolbox</title>
   <style>
     html, body {
       margin: 0;
@@ -29,6 +29,8 @@
       max-width: calc(100vw - 20px);
       box-sizing: border-box;
       background: rgba(18, 18, 18, 0.86);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.22);
       padding: 6px 8px;
       color: #f0ebe1;
@@ -40,22 +42,73 @@
       border: 1px solid rgba(255, 255, 255, 0.28);
       padding: 4px 8px;
       font: 12px/1.2 inherit;
-      max-width: min(320px, calc(100vw - 140px));
-      flex: 1 1 160px;
+      max-width: min(320px, calc(100vw - 170px));
+      flex: 1 1 150px;
     }
-    #hint {
+    #toolbar a.ctrl-link,
+    #ccFooter button {
+      padding: 4px 10px;
+      font: 12px/1.2 inherit;
+      background: #242424;
+      color: #f0ebe1;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      cursor: pointer;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    #toolbar a.ctrl-link:hover,
+    #ccFooter button:hover {
+      background: #333333;
+      border-color: rgba(255, 255, 255, 0.5);
+    }
+    #ccFooter {
       position: fixed;
-      bottom: max(12px, env(safe-area-inset-bottom, 12px));
-      left: max(12px, env(safe-area-inset-left, 12px));
-      z-index: 20;
-      color: rgba(240, 235, 225, 0.7);
-      background: rgba(18, 18, 18, 0.7);
-      padding: 4px 8px;
+      bottom: max(10px, env(safe-area-inset-bottom, 10px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 999;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      width: fit-content;
+      max-width: calc(100vw - 20px);
+      box-sizing: border-box;
+      background: rgba(18, 18, 18, 0.88);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      padding: 6px 10px;
+      color: #f0ebe1;
+      font-size: 12px;
+    }
+    #ccFooter label.mobile-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+    }
+    #serverIp {
+      color: #c9b79c;
       font-size: 11px;
-      pointer-events: none;
+      white-space: nowrap;
+    }
+    #recordBtn.recording {
+      background: #8c2d23;
+      border-color: #e06c5c;
+      color: #fff4d6;
+    }
+    #mp4Status {
+      color: #a9c8b4;
+      font-size: 11px;
+      white-space: nowrap;
     }
     @media (max-width: 600px) {
-      #hint { display: none; }
+      #ccFooter { gap: 6px; font-size: 11px; padding: 5px 8px; }
+      #ccFooter button { padding: 4px 8px; font-size: 11px; }
     }
   </style>
   <script type="importmap">
@@ -67,42 +120,172 @@
   </script>
 </head>
 <body>
-  <div id="toolbar">
+  <header id="toolbar">
     <label for="sketchSelect">Sketch:</label>
     <select id="sketchSelect"></select>
-  </div>
-  <div id="hint">Click canvas to cycle palette · Live Cam toggle in top bar</div>
+    <a class="ctrl-link" href="index-p5.html" title="Open p5.js comet sketch">p5.js</a>
+  </header>
+
+  <footer id="ccFooter" aria-label="Creative coding controls">
+    <label class="mobile-toggle">
+      <input type="checkbox" id="mobileViewToggle" />
+      Mobile View (480×800)
+    </label>
+    <span id="serverIp"></span>
+    <button id="recordBtn" type="button">Start Recording</button>
+    <button id="convertMp4Btn" type="button">Convert to MP4</button>
+    <span id="mp4Status"></span>
+  </footer>
 
   <script>
+    const HOST_LAN_IP = '192.168.1.245';
+    const MOBILE_VIEW_KEY = 'cc_mobile_view';
+
     const SKETCHES = [
       { id: '1-1', title: "Verlet Cat's Cradle Loom", file: 'sketch1-1-verlet-cats-cradle.js' },
-      { id: '1-2', title: 'Engraved Low-Poly Bust', file: 'sketch1-2-engraved-lowpoly-bust.js' },
-      { id: '1-3', title: 'Armillary Gaze Orrery', file: 'sketch1-3-armillary-gaze-orrery.js' },
       { id: '1-4', title: 'Euclidean Measure & Compass', file: 'sketch1-4-euclidean-compass.js' },
-      { id: '1-5', title: 'Topographic Moiré Veil', file: 'sketch1-5-topographic-moire-veil.js' },
-      { id: '1-6', title: 'Risograph Hand Palimpsest', file: 'sketch1-6-risograph-hand-palimpsest.js' },
-      { id: '1-7', title: 'Platonic Dual Cage', file: 'sketch1-7-platonic-dual-cage.js' },
-      { id: '1-8', title: 'Chladni Palm Membranes', file: 'sketch1-8-chladni-palm-membranes.js' },
-      { id: '1-9', title: 'Sashiko Thread Mask', file: 'sketch1-9-sashiko-thread-mask.js' },
-      { id: '1-10', title: 'Swiss Portrait Telemetry Grid', file: 'sketch1-10-swiss-telemetry-grid.js' },
-      { id: '1-11', title: 'MST Sigil Constellations', file: 'sketch1-11-mst-sigil-constellations.js' },
-      { id: '1-12', title: 'Slit-Scan Head Stratigraphy', file: 'sketch1-12-slit-scan-stratigraphy.js' },
-      { id: '1-13', title: 'Origami Gesture Hinge', file: 'sketch1-13-origami-gesture-hinge.js' },
       { id: '1-14', title: 'Alchemical Sigil Corona', file: 'sketch1-14-alchemical-sigil-corona.js' },
       { id: '1-15', title: 'Caustic Ribbon Cradle', file: 'sketch1-15-caustic-ribbon-cradle.js' },
       { id: '1-16', title: 'De Stijl Facial Partition', file: 'sketch1-16-de-stijl-facial-partition.js' },
-      { id: '1-17', title: 'Chronophoto Motion Study', file: 'sketch1-17-chronophoto-study.js' },
-      { id: '1-18', title: 'Harmonograph Cradle Trace', file: 'sketch1-18-harmonograph-cradle.js' },
-      { id: '1-19', title: 'Gaze-Carved Mezzotint', file: 'sketch1-19-gaze-mezzotint.js' },
-      { id: '1-20', title: 'Girih Palm Tessellation', file: 'sketch1-20-girih-palm-tessellation.js' },
-      { id: '1-21', title: 'Cubist Facet Diptych', file: 'sketch1-21-cubist-facet-diptych.js' },
-      { id: '1-22', title: 'Blueprint Sweep-Line Web', file: 'sketch1-22-blueprint-sweep-line.js' },
-      { id: '1-23', title: 'Botanical Cranial Diagram', file: 'sketch1-23-botanical-cranial-diagram.js' },
       { id: '1-24', title: 'Concrete Poetry Threads', file: 'sketch1-24-concrete-poetry-threads.js' },
       { id: '1-25', title: 'Swirling Finger Comet Trail', file: 'sketch1-25-comet-finger-trail.js' },
-      { id: '1-26', title: 'Plotter Elevation Face', file: 'sketch1-26-plotter-elevation-face.js' },
-      { id: '1-27', title: 'Suprematist Totem Balance', file: 'sketch1-27-suprematist-totem-balance.js' },
     ];
+
+    // Show numeric LAN IP + port (never localhost / 127.0.0.1 / file://)
+    function resolveServerAddress() {
+      const host = window.location.hostname;
+      const port = window.location.port || '8000';
+      if (!host || host === 'localhost' || host === '127.0.0.1' || window.location.protocol === 'file:') {
+        return `${HOST_LAN_IP}:${port}`;
+      }
+      return `${host}:${port}`;
+    }
+
+    // Stop footer/header clicks from bubbling to canvas palette cycler
+    document.getElementById('toolbar').addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.getElementById('ccFooter').addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    // Mobile View (480x800) toggle persisted via localStorage
+    const mobileToggle = document.getElementById('mobileViewToggle');
+    const savedMobile = localStorage.getItem(MOBILE_VIEW_KEY) === 'true';
+    mobileToggle.checked = savedMobile;
+
+    function notifyMobileView(enabled) {
+      localStorage.setItem(MOBILE_VIEW_KEY, enabled ? 'true' : 'false');
+      window.dispatchEvent(new CustomEvent('mobileviewchange', { detail: { enabled } }));
+      window.dispatchEvent(new Event('resize'));
+    }
+
+    mobileToggle.addEventListener('change', () => {
+      notifyMobileView(mobileToggle.checked);
+    });
+
+    document.getElementById('serverIp').textContent = resolveServerAddress();
+
+    // WebM Canvas Recorder (MediaRecorder + canvas.captureStream)
+    const recordBtn = document.getElementById('recordBtn');
+    const convertMp4Btn = document.getElementById('convertMp4Btn');
+    const mp4Status = document.getElementById('mp4Status');
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let lastWebmName = 'sketch.webm';
+
+    function getActiveCanvas() {
+      return document.querySelector('canvas');
+    }
+
+    function pickWebmMime() {
+      const candidates = [
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+      ];
+      return candidates.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+    }
+
+    recordBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        recordBtn.textContent = 'Start Recording';
+        recordBtn.classList.remove('recording');
+        return;
+      }
+
+      const canvas = getActiveCanvas();
+      if (!canvas || typeof canvas.captureStream !== 'function') {
+        mp4Status.textContent = 'Canvas capture unavailable';
+        return;
+      }
+
+      try {
+        const stream = canvas.captureStream(30);
+        const mimeType = pickWebmMime();
+        mediaRecorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+        recordedChunks = [];
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+        };
+        mediaRecorder.onstop = async () => {
+          const blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
+          const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+          const sel = document.getElementById('sketchSelect');
+          const slug = (sel.value || 'sketch').replace(/\.js$/, '');
+          const suggestedName = `${slug}-${ts}.webm`;
+          if (typeof window.showSaveFilePicker === 'function') {
+            try {
+              const handle = await window.showSaveFilePicker({
+                suggestedName,
+                types: [{ description: 'WebM Video', accept: { 'video/webm': ['.webm'] } }],
+              });
+              const writable = await handle.createWritable();
+              await writable.write(blob);
+              await writable.close();
+              lastWebmName = handle.name || suggestedName;
+              mp4Status.textContent = `Saved ${lastWebmName}`;
+              return;
+            } catch (err) {
+              if (err && err.name === 'AbortError') {
+                mp4Status.textContent = 'Save cancelled';
+                return;
+              }
+            }
+          }
+          lastWebmName = suggestedName;
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = lastWebmName;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          mp4Status.textContent = `Saved ${lastWebmName}`;
+        };
+
+        mediaRecorder.start();
+        recordBtn.textContent = 'Stop Recording';
+        recordBtn.classList.add('recording');
+        mp4Status.textContent = `Recording ${canvas.width}×${canvas.height}...`;
+      } catch (err) {
+        console.error('Recording failed:', err);
+        mp4Status.textContent = 'Recording error';
+      }
+    });
+
+    // Convert to MP4: provides copyable ffmpeg command fallback
+    convertMp4Btn.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const mp4Name = lastWebmName.replace(/\.webm$/i, '.mp4');
+      const cmd = `ffmpeg -i "${lastWebmName}" -c:v libx264 -pix_fmt yuv420p -movflags +faststart "${mp4Name}"`;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        mp4Status.textContent = 'Copied ffmpeg cmd';
+      } catch {
+        mp4Status.textContent = 'Copy cmd from prompt';
+        window.prompt('Run this ffmpeg command to convert to MP4:', cmd);
+      }
+    });
 
     async function init() {
       const checks = await Promise.all(

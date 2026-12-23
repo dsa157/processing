@@ -365,6 +365,9 @@ export function createMocapController(options = {}) {
  * palette cycling on click, and optional live camera toggle button.
  */
 export function computeCanvasSize(maxWidth, maxHeight, padding) {
+  if (localStorage.getItem('cc_mobile_view') === 'true') {
+    return { width: 480, height: 800 };
+  }
   const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
   const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
   const isMobile = vw < 600 || vh < 600;
@@ -388,9 +391,10 @@ export function attachCameraButton(mocap, parent = document.body, autoStart = MO
     parent.appendChild(btn);
   }
 
-  // Ensure mobile orientation / address-bar changes re-trigger sketch resize handlers
+  // Ensure mobile orientation / address-bar / mobileviewchange re-trigger sketch resize handlers
   const triggerResize = () => window.dispatchEvent(new Event('resize'));
   window.addEventListener('orientationchange', () => setTimeout(triggerResize, 120));
+  window.addEventListener('mobileviewchange', triggerResize);
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', triggerResize);
   }

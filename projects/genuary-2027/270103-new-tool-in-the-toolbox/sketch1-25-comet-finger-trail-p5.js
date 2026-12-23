@@ -87,6 +87,9 @@ let handStates = [];
 let videoCrop = { x0: 0, y0: 0, w: 1, h: 1 };
 
 function computeSize() {
+  if (localStorage.getItem('cc_mobile_view') === 'true') {
+    return { w: 480, h: 800 };
+  }
   const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
   const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
   const pad = (vw < 600 || vh < 600) ? Math.min(PADDING, 8) : PADDING;
@@ -348,6 +351,7 @@ function setup() {
   lastMillis = millis();
 
   window.addEventListener('orientationchange', () => setTimeout(windowResized, 120));
+  window.addEventListener('mobileviewchange', windowResized);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', windowResized);
 }
 
@@ -357,7 +361,8 @@ function windowResized() {
 }
 
 function mousePressed(ev) {
-  if (ev && (ev.target.tagName === 'BUTTON' || ev.target.tagName === 'SELECT')) return;
+  if (ev && ev.target && ev.target.tagName !== 'CANVAS') return;
+  if (mouseX < 0 || mouseX > width || mouseY < 0 || mouseY > height) return;
   PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
 }
 

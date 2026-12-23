@@ -13,11 +13,185 @@
       height: 100dvh;
       overflow: hidden;
       background: #111318;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
+    #ccHeader {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top, 10px));
+      left: max(10px, env(safe-area-inset-left, 10px));
+      z-index: 999;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    #ccHeader a,
+    #ccFooter button {
+      padding: 4px 10px;
+      font: 12px/1.2 inherit;
+      background: rgba(24, 24, 24, 0.88);
+      color: #f0ebe1;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      cursor: pointer;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    #ccHeader a:hover,
+    #ccFooter button:hover {
+      background: #333333;
+      border-color: rgba(255, 255, 255, 0.5);
+    }
+    #ccFooter {
+      position: fixed;
+      bottom: max(10px, env(safe-area-inset-bottom, 10px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 999;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      width: fit-content;
+      max-width: calc(100vw - 20px);
+      box-sizing: border-box;
+      background: rgba(18, 18, 18, 0.88);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      padding: 6px 10px;
+      color: #f0ebe1;
+      font-size: 12px;
+    }
+    #ccFooter label.mobile-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+    }
+    #serverIp { color: #c9b79c; font-size: 11px; white-space: nowrap; }
+    #recordBtn.recording { background: #8c2d23; border-color: #e06c5c; color: #fff4d6; }
+    #mp4Status { color: #a9c8b4; font-size: 11px; white-space: nowrap; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.1/lib/p5.min.js"></script>
 </head>
 <body>
+  <header id="ccHeader">
+    <a href="index.html">Three.js Index</a>
+  </header>
+
+  <footer id="ccFooter" aria-label="Creative coding controls">
+    <label class="mobile-toggle">
+      <input type="checkbox" id="mobileViewToggle" />
+      Mobile View (480×800)
+    </label>
+    <span id="serverIp"></span>
+    <button id="recordBtn" type="button">Start Recording</button>
+    <button id="convertMp4Btn" type="button">Convert to MP4</button>
+    <span id="mp4Status"></span>
+  </footer>
+
+  <script>
+    const HOST_LAN_IP = '192.168.1.245';
+    const MOBILE_VIEW_KEY = 'cc_mobile_view';
+
+    function resolveServerAddress() {
+      const host = window.location.hostname;
+      const port = window.location.port || '8000';
+      if (!host || host === 'localhost' || host === '127.0.0.1' || window.location.protocol === 'file:') {
+        return `${HOST_LAN_IP}:${port}`;
+      }
+      return `${host}:${port}`;
+    }
+    document.getElementById('serverIp').textContent = resolveServerAddress();
+    document.getElementById('ccHeader').addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.getElementById('ccFooter').addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    const mobileToggle = document.getElementById('mobileViewToggle');
+    mobileToggle.checked = localStorage.getItem(MOBILE_VIEW_KEY) === 'true';
+    mobileToggle.addEventListener('change', () => {
+      const enabled = mobileToggle.checked;
+      localStorage.setItem(MOBILE_VIEW_KEY, enabled ? 'true' : 'false');
+      window.dispatchEvent(new CustomEvent('mobileviewchange', { detail: { enabled } }));
+    });
+
+    const recordBtn = document.getElementById('recordBtn');
+    const convertMp4Btn = document.getElementById('convertMp4Btn');
+    const mp4Status = document.getElementById('mp4Status');
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let lastWebmName = 'sketch1-25-p5.webm';
+
+    recordBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        recordBtn.textContent = 'Start Recording';
+        recordBtn.classList.remove('recording');
+        return;
+      }
+      const canvas = document.querySelector('canvas');
+      if (!canvas || typeof canvas.captureStream !== 'function') {
+        mp4Status.textContent = 'Canvas capture unavailable';
+        return;
+      }
+      const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+        .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+      const stream = canvas.captureStream(30);
+      mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recordedChunks = [];
+      mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
+      mediaRecorder.onstop = async () => {
+        const blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const suggestedName = `sketch1-25-p5-${ts}.webm`;
+        if (typeof window.showSaveFilePicker === 'function') {
+          try {
+            const handle = await window.showSaveFilePicker({
+              suggestedName,
+              types: [{ description: 'WebM Video', accept: { 'video/webm': ['.webm'] } }],
+            });
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            lastWebmName = handle.name || suggestedName;
+            mp4Status.textContent = `Saved ${lastWebmName}`;
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') {
+              mp4Status.textContent = 'Save cancelled';
+              return;
+            }
+          }
+        }
+        lastWebmName = suggestedName;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = lastWebmName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        mp4Status.textContent = `Saved ${lastWebmName}`;
+      };
+      mediaRecorder.start();
+      recordBtn.textContent = 'Stop Recording';
+      recordBtn.classList.add('recording');
+      mp4Status.textContent = `Recording ${canvas.width}×${canvas.height}...`;
+    });
+
+    convertMp4Btn.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const mp4Name = lastWebmName.replace(/\.webm$/i, '.mp4');
+      const cmd = `ffmpeg -i "${lastWebmName}" -c:v libx264 -pix_fmt yuv420p -movflags +faststart "${mp4Name}"`;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        mp4Status.textContent = 'Copied ffmpeg cmd';
+      } catch {
+        mp4Status.textContent = 'Copy cmd from prompt';
+        window.prompt('Run this ffmpeg command to convert to MP4:', cmd);
+      }
+    });
+  </script>
   <script src="sketch1-25-comet-finger-trail-p5.js"></script>
 </body>
 </html>
