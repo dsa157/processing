@@ -1,7 +1,7 @@
 /**
  * Sketch 1-27: Boids Murmuration Pigmented Roost Settling
  * Genuary 2027 - Day 4: Pointillism
- * Version: 2026.12.22.07.25.20
+ * Version: 2026.12.23.11.18.00
  * Purpose: 4,800 autonomous flocking agents swooping in aerial murmuration ribbons before homing onto exact stipple roost coordinates of image.png in cyclical burst-and-settle episodes.
  * Controls: Move mouse to startle roosting dots; Click to cycle 7 palettes & trigger aerial burst; 'I' invert sky; 'G' toggle roost frame.
  *
@@ -16,7 +16,9 @@
 const SEED = 10427; // default: 10427
 const MAX_WIDTH = 800; // default: 800
 const MAX_HEIGHT = 800; // default: 800
-const PADDING = 40; // default: 40
+const MOBILE_WIDTH = 480; // default: 480
+const MOBILE_HEIGHT = 800; // default: 800
+const PADDING = 0; // default: 40
 const MAX_FRAMES = 900; // default: 900
 const SAVE_FRAMES = false; // default: false
 const ANIMATION_SPEED = 30; // default: 30
@@ -26,6 +28,7 @@ let PALETTE_INDEX = 0; // default: 0
 let USE_IMAGE_COLORS = true; // default: true
 const BG_COLOR_INDEX = 0; // default: 0
 const IMAGE_FILE = "image.png"; // default: "image.png"
+const ZOOM_IMAGE = 1.3; // default: 1.0 (1.0 = fit, >1.0 = zoom/crop to fill frame)
 
 const BOID_COUNT = 25000; // default: 4800
 const CYCLE_FRAMES = 300; // default: 300 (110 frames murmuration -> 190 frames roost focus)
@@ -56,19 +59,22 @@ let bx, by, bvx, bvy, homeX, homeY, bSz, bCol, bRgb;
 let burstOffsetFrame = 0;
 let drawRect = { x: 0, y: 0, w: 0, h: 0 };
 
-function preload() {
-  srcImg = loadImage(IMAGE_FILE);
+function getCanvasSize() {
+  const isMobile = document.body.classList.contains("mobile-view");
+  return isMobile ? [MOBILE_WIDTH, MOBILE_HEIGHT] : [min(windowWidth, MAX_WIDTH), min(windowHeight, MAX_HEIGHT)];
 }
 
 function setup() {
-  const cw = min(windowWidth, MAX_WIDTH);
-  const ch = min(windowHeight, MAX_HEIGHT);
+  const [cw, ch] = getCanvasSize();
   const cnv = createCanvas(cw, ch);
   const container = document.getElementById("canvas-container");
   if (container) cnv.parent(container);
   pixelDensity(min(window.devicePixelRatio || 1, 2));
   frameRate(ANIMATION_SPEED);
-  initFlock();
+  loadImage(IMAGE_FILE, (img) => {
+    srcImg = img;
+    initFlock();
+  });
 }
 
 function initFlock() {
@@ -76,10 +82,16 @@ function initFlock() {
   noiseSeed(SEED);
   const availW = width - PADDING * 2;
   const availH = height - PADDING * 2;
-  const aspect = (srcImg && srcImg.width > 0) ? srcImg.width / srcImg.height : 0.8;
-  let w = availW;
-  let h = w / aspect;
-  if (h > availH) { h = availH; w = h * aspect; }
+  const imgW = (srcImg && srcImg.width > 0) ? srcImg.width : 800;
+  const imgH = (srcImg && srcImg.height > 0) ? srcImg.height : 1000;
+  const zoom = max(0.1, ZOOM_IMAGE);
+  const effScale = min(availW / imgW, availH / imgH) * zoom;
+  const w = min(availW, imgW * effScale);
+  const h = min(availH, imgH * effScale);
+  const cropW = w / effScale;
+  const cropH = h / effScale;
+  const cropX = (imgW - cropW) * 0.5;
+  const cropY = (imgH - cropH) * 0.5;
   drawRect = { x: (width - w) * 0.5, y: (height - h) * 0.5, w, h };
 
   bx = new Float32Array(BOID_COUNT);
@@ -98,7 +110,7 @@ function initFlock() {
   if (srcImg && srcImg.width > 0) {
     pg = createGraphics(gw, gh);
     pg.pixelDensity(1);
-    pg.image(srcImg, 0, 0, gw, gh);
+    pg.image(srcImg, 0, 0, gw, gh, cropX, cropY, cropW, cropH);
     pg.loadPixels();
   }
 
@@ -167,10 +179,10 @@ function updateFlock() {
       // Sweeping vortex murmuration + curl alignment with local flockmates
       const dx = attX - x;
       const dy = attY - y;
-      const dist = max(12, sqrt(dx * dx + dy * dy));
+      const attDist = max(12, sqrt(dx * dx + dy * dy));
       const swirlAng = noise(x * 0.004, y * 0.004, t * 0.5) * TWO_PI * 2.0;
-      vx += (dx / dist) * 0.22 - (dy / dist) * 0.34 + cos(swirlAng) * 0.28;
-      vy += (dy / dist) * 0.22 + (dx / dist) * 0.34 + sin(swirlAng) * 0.28;
+      vx += (dx / attDist) * 0.22 - (dy / attDist) * 0.34 + cos(swirlAng) * 0.28;
+      vy += (dy / attDist) * 0.22 + (dx / attDist) * 0.34 + sin(swirlAng) * 0.28;
 
       const spd = sqrt(vx * vx + vy * vy);
       if (spd > MAX_SPEED) {
@@ -206,11 +218,12 @@ function updateFlock() {
 
 // === 4. Rendering & Event Handlers ===
 function draw() {
-  updateFlock();
-
   const pal = PALETTES[PALETTE_INDEX % PALETTES.length];
   const bgHex = INVERT_BG ? pal[1] : pal[BG_COLOR_INDEX];
   background(bgHex);
+  if (!bx) return;
+
+  updateFlock();
 
   noStroke();
   if (USE_IMAGE_COLORS) {
@@ -244,7 +257,9 @@ function draw() {
   }
 }
 
-function mousePressed() {
+function mousePressed(event) {
+  if (event && event.target && event.target.tagName !== "CANVAS") return;
+  if (mouseX < 0 || mouseX > width || mouseY < 0 || mouseY > height) return;
   if (USE_IMAGE_COLORS) {
     USE_IMAGE_COLORS = false;
     PALETTE_INDEX = 0;
@@ -268,6 +283,7 @@ function keyPressed() {
 }
 
 function windowResized() {
-  resizeCanvas(min(windowWidth, MAX_WIDTH), min(windowHeight, MAX_HEIGHT));
+  const [cw, ch] = getCanvasSize();
+  resizeCanvas(cw, ch);
   initFlock();
 }

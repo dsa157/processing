@@ -1,7 +1,7 @@
 /**
  * Sketch 1-23: Fourier Epicycle Point-Deposition Fountain
  * Genuary 2027 - Day 4: Pointillism
- * Version: 2026.12.22.07.25.20
+ * Version: 2026.12.23.11.18.00
  * Purpose: Extracts high-gradient contour points from image.png, decomposes them via a 110-term Discrete Fourier Transform (DFT) epicycle chain, and sprays stipple bursts from the rotor tip (no continuous lines drawn).
  * Controls: Click canvas to cycle 7 palettes & restart epicycle fountain; Press 'I' to invert ground; Press 'G' to toggle epicycle rotor circles.
  *
@@ -16,6 +16,8 @@
 const SEED = 10423; // default: 10423
 const MAX_WIDTH = 800; // default: 800
 const MAX_HEIGHT = 800; // default: 800
+const MOBILE_WIDTH = 480; // default: 480
+const MOBILE_HEIGHT = 800; // default: 800
 const PADDING = 40; // default: 40
 const MAX_FRAMES = 900; // default: 900
 const SAVE_FRAMES = false; // default: false
@@ -26,6 +28,7 @@ let PALETTE_INDEX = 0; // default: 0
 let USE_IMAGE_COLORS = true; // default: true
 const BG_COLOR_INDEX = 0; // default: 0
 const IMAGE_FILE = "image.png"; // default: "image.png"
+const ZOOM_IMAGE = 1.0; // default: 1.0 (1.0 = fit, >1.0 = zoom/crop to fill frame)
 
 const PATH_SAMPLES = 520; // default: 520
 const EPICYCLE_TERMS = 110; // default: 110
@@ -60,19 +63,22 @@ let epicycles = [];
 let fourierTime = 0;
 let drawRect = { x: 0, y: 0, w: 0, h: 0 };
 
-function preload() {
-  srcImg = loadImage(IMAGE_FILE);
+function getCanvasSize() {
+  const isMobile = document.body.classList.contains("mobile-view");
+  return isMobile ? [MOBILE_WIDTH, MOBILE_HEIGHT] : [min(windowWidth, MAX_WIDTH), min(windowHeight, MAX_HEIGHT)];
 }
 
 function setup() {
-  const cw = min(windowWidth, MAX_WIDTH);
-  const ch = min(windowHeight, MAX_HEIGHT);
+  const [cw, ch] = getCanvasSize();
   const cnv = createCanvas(cw, ch);
   const container = document.getElementById("canvas-container");
   if (container) cnv.parent(container);
   pixelDensity(min(window.devicePixelRatio || 1, 2));
   frameRate(ANIMATION_SPEED);
-  initEpicycles();
+  loadImage(IMAGE_FILE, (img) => {
+    srcImg = img;
+    initEpicycles();
+  });
 }
 
 function initEpicycles() {
@@ -82,10 +88,16 @@ function initEpicycles() {
 
   const availW = width - PADDING * 2;
   const availH = height - PADDING * 2;
-  const aspect = (srcImg && srcImg.width > 0) ? srcImg.width / srcImg.height : 0.8;
-  let w = availW;
-  let h = w / aspect;
-  if (h > availH) { h = availH; w = h * aspect; }
+  const imgW = (srcImg && srcImg.width > 0) ? srcImg.width : 800;
+  const imgH = (srcImg && srcImg.height > 0) ? srcImg.height : 1000;
+  const zoom = max(0.1, ZOOM_IMAGE);
+  const effScale = min(availW / imgW, availH / imgH) * zoom;
+  const w = min(availW, imgW * effScale);
+  const h = min(availH, imgH * effScale);
+  const cropW = w / effScale;
+  const cropH = h / effScale;
+  const cropX = (imgW - cropW) * 0.5;
+  const cropY = (imgH - cropH) * 0.5;
   drawRect = { x: (width - w) * 0.5, y: (height - h) * 0.5, w, h };
 
   if (sprayLayer) sprayLayer.remove();
@@ -100,7 +112,7 @@ function initEpicycles() {
   bh = max(16, floor(BUF_RES * (drawRect.h / drawRect.w)));
   const pg = createGraphics(bw, bh);
   pg.pixelDensity(1);
-  pg.image(srcImg, 0, 0, bw, bh);
+  pg.image(srcImg, 0, 0, bw, bh, cropX, cropY, cropW, cropH);
   pg.loadPixels();
   imgPixels = new Uint8Array(pg.pixels);
 
@@ -168,6 +180,10 @@ function initEpicycles() {
 // === 3. Epicycle Rotor Evaluation & Airbrush Stipple Spray ===
 function draw() {
   const pal = PALETTES[PALETTE_INDEX % PALETTES.length];
+  if (!sprayLayer) {
+    background(INVERT_BG ? pal[1] : pal[BG_COLOR_INDEX]);
+    return;
+  }
   const isLightBg = brightness(color(INVERT_BG ? pal[1] : pal[BG_COLOR_INDEX])) > 55;
 
   let rotorCircles = [];
@@ -262,7 +278,9 @@ function draw() {
 }
 
 // === 4. Event Handlers ===
-function mousePressed() {
+function mousePressed(event) {
+  if (event && event.target && event.target.tagName !== "CANVAS") return;
+  if (mouseX < 0 || mouseX > width || mouseY < 0 || mouseY > height) return;
   if (USE_IMAGE_COLORS) {
     USE_IMAGE_COLORS = false;
     PALETTE_INDEX = 0;
@@ -284,6 +302,7 @@ function keyPressed() {
 }
 
 function windowResized() {
-  resizeCanvas(min(windowWidth, MAX_WIDTH), min(windowHeight, MAX_HEIGHT));
+  const [cw, ch] = getCanvasSize();
+  resizeCanvas(cw, ch);
   initEpicycles();
 }

@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <!--
   Pointillism p5.js Sketch Selector (brainstorm-1.md)
-  Version: 2026.12.22.06.56.10
-  Purpose: Mobile-first centered canvas viewer with dynamic HEAD-verified dropdown selector and cache-busting loader for all 28 image.png pointillism sketches.
+  Version: 2026.12.23.11.14.00
+  Purpose: Mobile-first centered canvas viewer with dynamic HEAD-verified dropdown selector, cache-busting loader, and footer controls (Mobile View toggle, numeric LAN IP, WebM recorder, MP4 conversion helper).
 
   Contents:
   1. Styles & Centered Mobile-First Layout
-  2. Toolbar & Canvas Container
+  2. Toolbar, Canvas Container & Footer Controls
   3. Dynamic Sketch Registry, HEAD Filter & Cache-Busted Loader
+  4. Footer Controls (Mobile View, Server IP, WebM Recorder & MP4 Converter)
 -->
 <html lang="en">
 <head>
@@ -23,6 +24,7 @@
       --text: #eceff4;
       --muted: #9aa3b2;
       --accent: #e06d53;
+      --rec: #d93b2b;
     }
     * {
       box-sizing: border-box;
@@ -41,7 +43,8 @@
       padding: 12px;
       gap: 10px;
     }
-    header.toolbar {
+    header.toolbar,
+    footer.controls-footer {
       width: 100%;
       max-width: 800px;
       background: var(--panel);
@@ -54,10 +57,14 @@
       justify-content: space-between;
       gap: 8px;
     }
-    .controls-group {
+    .controls-group,
+    .footer-group {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .controls-group {
       flex: 1 1 280px;
     }
     select#sketch-select {
@@ -71,22 +78,50 @@
       font-size: 0.88rem;
       cursor: pointer;
     }
-    button.nav-btn {
+    button.nav-btn,
+    button.action-btn {
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 7px 11px;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       cursor: pointer;
     }
-    button.nav-btn:hover {
+    button.nav-btn:hover,
+    button.action-btn:hover:not(:disabled) {
       border-color: var(--accent);
     }
-    .hint {
+    button.action-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button.action-btn.recording {
+      background: var(--rec);
+      border-color: var(--rec);
+      color: #ffffff;
+    }
+    .hint,
+    .server-ip,
+    .status-msg {
       font-size: 0.76rem;
       color: var(--muted);
-      white-space: nowrap;
+    }
+    .server-ip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+    }
+    label.toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      user-select: none;
     }
     main#canvas-container {
       display: flex;
@@ -95,15 +130,76 @@
       border-radius: 6px;
       overflow: hidden;
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+      transition: max-width 0.2s ease;
     }
     canvas {
       display: block;
+      max-width: 100%;
+      height: auto !important;
+    }
+    body.mobile-view main#canvas-container {
+      width: 480px;
+      height: 800px;
+      max-width: 100%;
+      border: 2px solid var(--border);
+      border-radius: 16px;
+    }
+    .status-bar {
+      width: 100%;
+      max-width: 800px;
+      min-height: 1.1em;
+      text-align: right;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.72rem;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    dialog#mp4-dialog {
+      margin: auto;
+      width: min(92vw, 560px);
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+    dialog#mp4-dialog::backdrop {
+      background: rgba(0, 0, 0, 0.65);
+    }
+    .dialog-title {
+      font-size: 1rem;
+      margin-bottom: 6px;
+    }
+    .dialog-note {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+      line-height: 1.4;
+    }
+    textarea#mp4-cmd {
+      width: 100%;
+      min-height: 68px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      resize: vertical;
+      margin-bottom: 12px;
+    }
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
     }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.2/lib/p5.min.js"></script>
 </head>
 <body>
-  <!-- 2. Toolbar & Canvas Container -->
+  <!-- 2. Toolbar, Canvas Container & Footer Controls -->
   <header class="toolbar">
     <div class="controls-group">
       <button class="nav-btn" id="prev-btn" type="button" aria-label="Previous sketch">&larr;</button>
@@ -115,38 +211,44 @@
 
   <main id="canvas-container"></main>
 
+  <footer class="controls-footer">
+    <div class="footer-group">
+      <label class="toggle-label" for="mobile-view-toggle">
+        <input type="checkbox" id="mobile-view-toggle" />
+        <span>Mobile View</span>
+      </label>
+      <span class="server-ip" id="server-ip" title="LAN server address">192.168.1.115:8000</span>
+    </div>
+    <div class="footer-group">
+      <button class="action-btn" id="record-btn" type="button">Start Recording</button>
+      <button class="action-btn" id="mp4-btn" type="button">Convert to MP4</button>
+    </div>
+  </footer>
+  <div class="status-bar" id="status-msg" aria-live="polite"></div>
+
+  <dialog id="mp4-dialog" aria-labelledby="mp4-dialog-title">
+    <h2 class="dialog-title" id="mp4-dialog-title">Convert WebM to MP4</h2>
+    <p class="dialog-note">Run this command in your terminal in the downloads folder to convert the recorded WebM file to MP4 with ffmpeg.</p>
+    <textarea id="mp4-cmd" readonly aria-label="ffmpeg conversion command"></textarea>
+    <div class="dialog-actions">
+      <button class="action-btn" id="copy-mp4-btn" type="button">Copy Command</button>
+      <button class="action-btn" id="close-mp4-btn" type="button">Close</button>
+    </div>
+  </dialog>
+
   <!-- 3. Dynamic Sketch Registry, HEAD Filter & Cache-Busted Loader -->
   <script>
+    const FALLBACK_SERVER_IP = "192.168.1.115"; // detected host LAN IP
+    const DEFAULT_PORT = "8000"; // default HTTP server port
+    const RECORD_FPS = 30; // default WebM capture framerate
+
     const SKETCHES = [
-      { id: "1-1", title: "Divisionist Opponent-Color Dipole Stippling", file: "sketch1-1-divisionist-dipoles.js" },
-      { id: "1-2", title: "Risograph Misregistered Four-Drum Stochastic Screen", file: "sketch1-2-risograph-stochastic-drums.js" },
-      { id: "1-3", title: "Chladni Resonance Sand Migration onto Image Nodes", file: "sketch1-3-chladni-sand-nodes.js" },
-      { id: "1-4", title: "CMYK Moire Rosette Interference Engine", file: "sketch1-4-cmyk-moire-rosettes.js" },
-      { id: "1-5", title: "Sashiko Indigo Boro Stitch-Point Matrix", file: "sketch1-5-sashiko-boro-matrix.js" },
-      { id: "1-6", title: "Hilbert Space-Filling Velocity Dwell Plotter", file: "sketch1-6-hilbert-dwell-plotter.js" },
       { id: "1-7", title: "Mezzotint Rocker Burnishing (Subtractive Carve)", file: "sketch1-7-mezzotint-burnishing.js" },
-      { id: "1-8", title: "Rigid-Body Disk Packing under Image Pressure", file: "sketch1-8-rigid-body-disk-packing.js" },
-      { id: "1-9", title: "Minimum Spanning Tree Spore Mycelium", file: "sketch1-9-mst-spore-mycelium.js" },
-      { id: "1-10", title: "1-Bit Atkinson Error-Diffusion Brutalist Stipple", file: "sketch1-10-atkinson-1bit-stipple.js" },
-      { id: "1-11", title: "Stereographic Rotating Point-Cloud Astrolabe", file: "sketch1-11-stereographic-astrolabe.js" },
-      { id: "1-12", title: "Chromatographic Watercolor Pigment Bleed Drops", file: "sketch1-12-chromatographic-watercolor-bleed.js" },
-      { id: "1-13", title: "Wave Function Collapse Truchet Dot-Matrix Tiles", file: "sketch1-13-wfc-truchet-dot-tiles.js" },
-      { id: "1-14", title: "Raymarched SDF Caustic Lens Pinpoints", file: "sketch1-14-raymarched-caustic-pinpoints.js" },
-      { id: "1-15", title: "Double-Pendulum Harmonograph Shutter Sampling", file: "sketch1-15-harmonograph-shutter-sampling.js" },
-      { id: "1-16", title: "Ukiyo-e Woodblock Key-Block Rain & Bokashi Dots", file: "sketch1-16-ukiyoe-rain-bokashi.js" },
-      { id: "1-17", title: "Slit-Scan Temporal Phase-Delay Dot Curtain", file: "sketch1-17-slit-scan-dot-curtain.js" },
-      { id: "1-18", title: "Planar Delaunay Dual Centroidal Constellation", file: "sketch1-18-delaunay-dual-constellation.js" },
-      { id: "1-19", title: "Entropic Salt-Crystal Efflorescence & Erosion", file: "sketch1-19-entropic-salt-efflorescence.js" },
-      { id: "1-20", title: "1D Horizontal Scanline Pulse-Density Modulation", file: "sketch1-20-scanline-pulse-density.js" },
-      { id: "1-21", title: "Topographic Hypsometric Contour Beadwork", file: "sketch1-21-topographic-contour-beadwork.js" },
-      { id: "1-22", title: "Constructivist Asymmetric Triptych Halftone Collision", file: "sketch1-22-constructivist-triptych-halftone.js" },
       { id: "1-23", title: "Fourier Epicycle Point-Deposition Fountain", file: "sketch1-23-fourier-epicycle-fountain.js" },
-      { id: "1-24", title: "Isometric Voxel Pin-Art Relief Table", file: "sketch1-24-isometric-pin-relief.js" },
-      { id: "1-25", title: "Reaction-Diffusion Turing Spot Morphogenesis", file: "sketch1-25-turing-spot-morphogenesis.js" },
-      { id: "1-26", title: "Suprematist Extreme-Void Focal Gravity Well", file: "sketch1-26-suprematist-void-gravity-well.js" },
-      { id: "1-27", title: "Boids Murmuration Pigmented Roost Settling", file: "sketch1-27-boids-murmuration-roost.js" },
-      { id: "1-28", title: "Pointillist Lenticular Two-State Parallax Weave", file: "sketch1-28-lenticular-parallax-weave.js" }
+      { id: "1-27", title: "Boids Murmuration Pigmented Roost Settling", file: "sketch1-27-boids-murmuration-roost.js" }
     ];
+
+    let activeSketchFile = SKETCHES[0].file;
 
     (async function initSelector() {
       const selectEl = document.getElementById("sketch-select");
@@ -223,11 +325,146 @@
         goToSketch(available[nextIdx].file);
       });
 
-      const currentFile = available[activeIndex].file;
+      activeSketchFile = available[activeIndex].file;
       document.title = available[activeIndex].id + " — " + available[activeIndex].title;
       const scriptEl = document.createElement("script");
-      scriptEl.src = currentFile + "?v=" + Date.now();
+      scriptEl.src = activeSketchFile + "?v=" + Date.now();
       document.body.appendChild(scriptEl);
+    })();
+
+    // === 4. Footer Controls (Mobile View, Server IP, WebM Recorder & MP4 Converter) ===
+    (function initFooterControls() {
+      const mobileToggle = document.getElementById("mobile-view-toggle");
+      const serverIpEl = document.getElementById("server-ip");
+      const recordBtn = document.getElementById("record-btn");
+      const mp4Btn = document.getElementById("mp4-btn");
+      const statusEl = document.getElementById("status-msg");
+
+      // Numeric LAN IP display (never localhost)
+      const host = window.location.hostname;
+      const port = window.location.port || DEFAULT_PORT;
+      const isLocalAlias = !host || host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]" || window.location.protocol === "file:";
+      const displayAddr = (isLocalAlias ? FALLBACK_SERVER_IP : host) + ":" + port;
+      serverIpEl.textContent = displayAddr;
+
+      // Mobile View toggle
+      mobileToggle.addEventListener("change", () => {
+        document.body.classList.toggle("mobile-view", mobileToggle.checked);
+        window.dispatchEvent(new Event("resize"));
+      });
+
+      // WebM MediaRecorder state
+      let mediaRecorder = null;
+      let recordedChunks = [];
+      let lastWebmBlob = null;
+      let lastBaseName = "recording";
+
+      function setStatus(msg) {
+        statusEl.textContent = msg;
+      }
+
+      function getCanvas() {
+        return document.querySelector("#canvas-container canvas") || document.querySelector("canvas");
+      }
+
+      function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function startRecording() {
+        const canvas = getCanvas();
+        if (!canvas || typeof canvas.captureStream !== "function" || typeof MediaRecorder === "undefined") {
+          setStatus("WebM recording unavailable in this browser.");
+          return;
+        }
+        const stream = canvas.captureStream(RECORD_FPS);
+        const mimeCandidates = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+        const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+        recordedChunks = [];
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        lastBaseName = activeSketchFile.replace(/\.js$/, "") + "-" + stamp;
+
+        mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+        };
+        mediaRecorder.onstop = () => {
+          lastWebmBlob = new Blob(recordedChunks, { type: "video/webm" });
+          downloadBlob(lastWebmBlob, lastBaseName + ".webm");
+          setStatus("Saved " + lastBaseName + ".webm");
+          recordBtn.textContent = "Start Recording";
+          recordBtn.classList.remove("recording");
+          mediaRecorder = null;
+        };
+        mediaRecorder.start();
+        recordBtn.textContent = "Stop Recording";
+        recordBtn.classList.add("recording");
+        setStatus("Recording WebM (" + RECORD_FPS + " fps)...");
+      }
+
+      recordBtn.addEventListener("click", () => {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+        } else {
+          startRecording();
+        }
+      });
+
+      // Convert to MP4 dialog with copyable ffmpeg command
+      const mp4Dialog = document.getElementById("mp4-dialog");
+      const mp4CmdEl = document.getElementById("mp4-cmd");
+      const copyMp4Btn = document.getElementById("copy-mp4-btn");
+      const closeMp4Btn = document.getElementById("close-mp4-btn");
+
+      mp4Btn.addEventListener("click", () => {
+        const inFile = lastBaseName + ".webm";
+        const outFile = lastBaseName + ".mp4";
+        const cmd = "ffmpeg -i " + inFile + " -c:v libx264 -pix_fmt yuv420p -movflags +faststart " + outFile;
+        mp4CmdEl.value = cmd;
+        if (typeof mp4Dialog.showModal === "function") {
+          mp4Dialog.showModal();
+        } else {
+          mp4Dialog.setAttribute("open", "open");
+        }
+        mp4CmdEl.focus();
+        mp4CmdEl.select();
+        setStatus("Opened ffmpeg conversion dialog.");
+      });
+
+      copyMp4Btn.addEventListener("click", async () => {
+        mp4CmdEl.select();
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(mp4CmdEl.value);
+          } else {
+            document.execCommand("copy");
+          }
+          setStatus("Copied ffmpeg command.");
+          copyMp4Btn.textContent = "Copied";
+          setTimeout(() => { copyMp4Btn.textContent = "Copy Command"; }, 1200);
+        } catch (_) {
+          setStatus("Select and copy the command manually.");
+        }
+      });
+
+      closeMp4Btn.addEventListener("click", () => {
+        if (typeof mp4Dialog.close === "function") mp4Dialog.close();
+        else mp4Dialog.removeAttribute("open");
+      });
+
+      mp4Dialog.addEventListener("click", (ev) => {
+        if (ev.target === mp4Dialog) {
+          if (typeof mp4Dialog.close === "function") mp4Dialog.close();
+          else mp4Dialog.removeAttribute("open");
+        }
+      });
     })();
   </script>
 </body>
