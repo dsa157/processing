@@ -19,12 +19,15 @@
       padding: 16px;
     }
     .toolbar {
+      order: 0;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 12px;
+      justify-content: center;
+      gap: 10px 12px;
       margin-bottom: 14px;
       padding: 8px 14px;
-      background: rgba(255, 252, 246, 0.85);
+      background: rgba(255, 252, 246, 0.88);
       border: 1px solid rgba(58, 46, 42, 0.18);
       border-radius: 6px;
       font-size: 13px;
@@ -44,54 +47,157 @@
       max-width: 380px;
     }
     .hint {
-      opacity: 0.65;
+      opacity: 0.68;
       font-size: 11px;
     }
-    canvas {
+    main, canvas {
+      order: 1;
       display: block;
+    }
+    canvas {
       box-shadow: 0 10px 30px rgba(42, 31, 26, 0.14);
       border-radius: 2px;
+      transition: width 0.2s ease, height 0.2s ease;
+    }
+    body.mobile-view canvas {
+      max-width: calc(100vw - 32px);
+      height: auto;
+    }
+    footer.footer-controls {
+      order: 2;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px 16px;
+      margin-top: 14px;
+      padding: 8px 14px;
+      background: rgba(255, 252, 246, 0.88);
+      border: 1px solid rgba(58, 46, 42, 0.18);
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .footer-controls label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .footer-controls button {
+      font-family: inherit;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 4px;
+      border: 1px solid rgba(58, 46, 42, 0.28);
+      background: #fbf8f3;
+      color: #2e2622;
+      cursor: pointer;
+    }
+    .footer-controls button:hover {
+      background: #f0e8da;
+    }
+    .footer-controls button.recording {
+      background: #c85a32;
+      border-color: #a64622;
+      color: #fffaf4;
+    }
+    .server-ip {
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: rgba(58, 46, 42, 0.08);
+      font-size: 11px;
+      user-select: all;
+    }
+    .mp4-status {
+      font-size: 11px;
+      opacity: 0.78;
+      width: 100%;
+      text-align: center;
+      display: none;
+    }
+    .mp4-status.visible {
+      display: block;
+    }
+    .mp4-status code {
+      background: rgba(58, 46, 42, 0.08);
+      padding: 2px 6px;
+      border-radius: 3px;
+      user-select: all;
     }
   </style>
 </head>
 <body>
-  <div class="toolbar">
+  <header class="toolbar" id="toolbar">
     <label for="sketch-select">Sketch:</label>
     <select id="sketch-select"></select>
-    <span class="hint">Click canvas to cycle palette · H for help (Three.js / 1-8 / 1-9)</span>
-  </div>
+    <span class="hint" id="controls-hint"></span>
+  </header>
+
+  <footer class="footer-controls" id="footer-controls">
+    <label>
+      <input type="checkbox" id="mobile-view-toggle" />
+      Mobile View
+    </label>
+    <span class="server-ip" id="server-ip" title="Open on LAN device"></span>
+    <button type="button" id="record-btn">Start Recording</button>
+    <button type="button" id="mp4-btn">Convert to MP4</button>
+    <div class="mp4-status" id="mp4-status"></div>
+  </footer>
 
   <script>
-    const FALLBACK_SKETCHES = [
-      // p5.js (brainstorm-1.md — existing files)
-      { file: "sketch1-6-mezzotint-burnishing.js", engine: "p5", label: "[p5] 1-6 · Mezzotint Eraser Burnishing" },
-      { file: "genuary-270101-no-ai-can-do-this.js", engine: "p5", label: "[p5] Genuary 270101 · Verlet Thread Overprint Sampler" },
-      { file: "sketch1-9-rigid-body-stamps.js", engine: "p5", label: "[p5] 1-9 · Rigid-Body Stamp Tumbling" },
-      { file: "sketch1-10-capillary-gravity-wash.js", engine: "p5", label: "[p5] 1-10 · Capillary Wash & Gravity Tilt" },
-      { file: "sketch1-21-markov-margin-doodles.js", engine: "p5", label: "[p5] 1-21 · Markov Chain Doodle Margin" },
-      { file: "sketch1-25-slit-scan-steam.js", engine: "p5", label: "[p5] 1-25 · Slit-Scan Tea Steam Palimpsest" },
-      { file: "sketch1-28-clock-drift-ledger.js", engine: "p5", label: "[p5] 1-28 · Clock-Drift Accumulation Ledger" },
+    const FALLBACK_LAN_IP = "192.168.1.115";
+    const FALLBACK_PORT = "8000";
+
+    const SKETCHES = [
+      {
+        file: "genuary-270101-no-ai-can-do-this.js",
+        engine: "p5",
+        label: "[p5] Genuary 270101 · Verlet Thread Overprint Sampler",
+        controls: "Move: brush threads · Click: palette · C: count · N: nodes · L: length · R: reset · H: help",
+      },
+      {
+        file: "sketch1-6-mezzotint-burnishing.js",
+        engine: "p5",
+        label: "[p5] 1-6 · Mezzotint Eraser Burnishing",
+        controls: "Move: burnish highlights · Click: cycle palette",
+      },
+      {
+        file: "sketch1-9-rigid-body-stamps.js",
+        engine: "p5",
+        label: "[p5] 1-9 · Rigid-Body Stamp Tumbling",
+        controls: "Move: nudge & spin · Click: palette · B: burst · S: stamp · C: clear · R: reset · H: help",
+      },
+      {
+        file: "sketch1-10-capillary-gravity-wash.js",
+        engine: "p5",
+        label: "[p5] 1-10 · Capillary Wash & Gravity Tilt",
+        controls: "Move: tilt gravity · Click: cycle palette",
+      },
+      {
+        file: "sketch1-21-markov-margin-doodles.js",
+        engine: "p5",
+        label: "[p5] 1-21 · Markov Chain Doodle Margin",
+        controls: "Click: cycle palette & restart",
+      },
+      {
+        file: "sketch1-25-slit-scan-steam.js",
+        engine: "p5",
+        label: "[p5] 1-25 · Slit-Scan Tea Steam Palimpsest",
+        controls: "Click: cycle palette & restart",
+      },
+      {
+        file: "sketch1-28-clock-drift-ledger.js",
+        engine: "p5",
+        label: "[p5] 1-28 · Clock-Drift Accumulation Ledger",
+        controls: "Click: cycle palette & restart",
+      },
     ];
 
-    function parseSketchKey(filename) {
-      const m = filename.match(/^sketch(\d+)-(\d+)(?:-(.*))?\.js$/);
-      if (!m) return null;
-      return { n: Number(m[1]), idx: Number(m[2]), slug: m[3] || "" };
-    }
-
-    function detectEngine(filename) {
-      const key = parseSketchKey(filename);
-      return key && key.n >= 2 ? "three" : "p5";
-    }
-
-    function formatSketchLabel(filename) {
-      const known = FALLBACK_SKETCHES.find((s) => s.file === filename);
-      if (known) return known.label;
-      const key = parseSketchKey(filename);
-      if (!key) return filename;
-      const tag = key.n >= 2 ? "[3D]" : "[p5]";
-      const title = key.slug ? key.slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "Sketch";
-      return tag + " " + key.n + "-" + key.idx + " · " + title;
+    function getServerAddress() {
+      const host = window.location.hostname;
+      const port = window.location.port || FALLBACK_PORT;
+      const isLocal = !host || host === "localhost" || host === "127.0.0.1" || window.location.protocol === "file:";
+      return (isLocal ? FALLBACK_LAN_IP : host) + ":" + port;
     }
 
     function loadScript(src) {
@@ -104,32 +210,130 @@
       });
     }
 
+    async function filterExistingSketches(list) {
+      const checks = await Promise.all(
+        list.map(async (s) => {
+          try {
+            const res = await fetch(s.file + "?v=" + Date.now(), { method: "HEAD", cache: "no-store" });
+            return res.ok ? s : null;
+          } catch (_) {
+            return null;
+          }
+        })
+      );
+      const found = checks.filter(Boolean);
+      return found.length > 0 ? found : list;
+    }
+
+    function guardChromeClicks(el) {
+      ["mousedown", "mouseup", "click", "touchstart"].forEach((evt) => {
+        el.addEventListener(evt, (e) => e.stopPropagation());
+      });
+    }
+
     (async () => {
-      const sketches = FALLBACK_SKETCHES;
+      const toolbarEl = document.getElementById("toolbar");
+      const footerEl = document.getElementById("footer-controls");
+      guardChromeClicks(toolbarEl);
+      guardChromeClicks(footerEl);
+
+      // Numeric LAN IP address
+      document.getElementById("server-ip").textContent = getServerAddress();
+
+      // Mobile View toggle (persisted across refreshes)
+      const MOBILE_KEY = "cc_mobile_view";
+      const mobileToggle = document.getElementById("mobile-view-toggle");
+      const savedMobile = localStorage.getItem(MOBILE_KEY) === "true";
+      mobileToggle.checked = savedMobile;
+      document.body.classList.toggle("mobile-view", savedMobile);
+      mobileToggle.addEventListener("change", () => {
+        const on = mobileToggle.checked;
+        document.body.classList.toggle("mobile-view", on);
+        localStorage.setItem(MOBILE_KEY, String(on));
+        window.dispatchEvent(new CustomEvent("mobileviewchange", { detail: { mobile: on } }));
+      });
+
+      // Filter to existing files via HEAD
+      const sketches = await filterExistingSketches(SKETCHES);
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("sketch");
-      const valid = sketches.find((s) => s.file === requested) || sketches.find((s) => s.engine === "three") || sketches[0];
-      const currentFile = valid.file;
-      const engine = valid.engine || detectEngine(currentFile);
+      const current = sketches.find((s) => s.file === requested) || sketches[0];
 
       const selectEl = document.getElementById("sketch-select");
       sketches.forEach((s) => {
         const opt = document.createElement("option");
         opt.value = s.file;
         opt.textContent = s.label;
-        if (s.file === currentFile) opt.selected = true;
+        if (s.file === current.file) opt.selected = true;
         selectEl.appendChild(opt);
       });
+      document.getElementById("controls-hint").textContent = current.controls;
 
       selectEl.addEventListener("change", () => {
         window.location.search = "?sketch=" + encodeURIComponent(selectEl.value);
       });
 
-      const libSrc = engine === "three"
+      // WebM Recorder + MP4 conversion helper
+      const recordBtn = document.getElementById("record-btn");
+      const mp4Btn = document.getElementById("mp4-btn");
+      const mp4Status = document.getElementById("mp4-status");
+      let recorder = null;
+      let chunks = [];
+      let lastWebmName = current.file.replace(/\.js$/, "") + ".webm";
+
+      recordBtn.addEventListener("click", () => {
+        const canvas = document.querySelector("canvas");
+        if (!canvas) return;
+        if (recorder && recorder.state === "recording") {
+          recorder.stop();
+          return;
+        }
+        chunks = [];
+        const stream = canvas.captureStream(30);
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+          ? "video/webm;codecs=vp9"
+          : "video/webm";
+        recorder = new MediaRecorder(stream, { mimeType: mime });
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: "video/webm" });
+          const url = URL.createObjectURL(blob);
+          const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+          lastWebmName = current.file.replace(/\.js$/, "") + "-" + stamp + ".webm";
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = lastWebmName;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          recordBtn.textContent = "Start Recording";
+          recordBtn.classList.remove("recording");
+        };
+        recorder.start();
+        recordBtn.textContent = "Stop Recording";
+        recordBtn.classList.add("recording");
+      });
+
+      mp4Btn.addEventListener("click", async () => {
+        const mp4Name = lastWebmName.replace(/\.webm$/, ".mp4");
+        const cmd = `ffmpeg -i "${lastWebmName}" -c:v libx264 -pix_fmt yuv420p "${mp4Name}"`;
+        let copied = false;
+        try {
+          await navigator.clipboard.writeText(cmd);
+          copied = true;
+        } catch (_) {
+          // Clipboard may be unavailable on non-HTTPS origins
+        }
+        mp4Status.innerHTML = (copied ? "Copied command: " : "Run locally: ") + "<code>" + cmd + "</code>";
+        mp4Status.classList.add("visible");
+      });
+
+      const libSrc = current.engine === "three"
         ? "https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"
         : "https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js";
       await loadScript(libSrc);
-      await loadScript(currentFile + "?v=" + Date.now());
+      await loadScript(current.file + "?v=" + Date.now());
     })();
   </script>
 </body>

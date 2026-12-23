@@ -3,14 +3,16 @@
  * Genuary 01 2027 — "no AI could do this"
  * Dangling threads dipped in translucent watercolor
  * dragging softly across textured paper with frayed ribbon marks.
- * Version: 2026.12.19.19.25.20
+ * Version: 2026.12.23.11.48.10
  */
 
 // --- Parameters (with original suggested defaults) ---
 const SEED = 202708;               // Default: 202708
 const MAX_WIDTH = 800;             // Default: 800
 const MAX_HEIGHT = 800;            // Default: 800
-const PADDING = 40;                // Default: 40
+const MOBILE_WIDTH = 480;          // Default: 480
+const MOBILE_HEIGHT = 800;         // Default: 800
+const PADDING = 0;                // Default: 40
 const INVERT_BG = false;           // Default: false
 const MAX_FRAMES = 900;            // Default: 900
 const SAVE_FRAMES = false;         // Default: false
@@ -62,9 +64,30 @@ let activeThreadCount = THREAD_COUNT;
 let activeNodesPerThread = NODES_PER_THREAD;
 let activeSegLen = SEG_LEN;
 
+function getTargetSize() {
+  const isMobile = typeof document !== "undefined" && document.body.classList.contains("mobile-view");
+  if (isMobile) {
+    return { w: MOBILE_WIDTH, h: MOBILE_HEIGHT };
+  }
+  return { w: min(windowWidth, MAX_WIDTH), h: min(windowHeight, MAX_HEIGHT) };
+}
+
+function applyCanvasSize() {
+  const sz = getTargetSize();
+  canvasW = sz.w;
+  canvasH = sz.h;
+  resizeCanvas(canvasW, canvasH);
+  workX = PADDING;
+  workY = PADDING;
+  workW = canvasW - PADDING * 2;
+  workH = canvasH - PADDING * 2;
+  resetThreads();
+}
+
 function setup() {
-  canvasW = min(windowWidth, MAX_WIDTH);
-  canvasH = min(windowHeight, MAX_HEIGHT);
+  const sz = getTargetSize();
+  canvasW = sz.w;
+  canvasH = sz.h;
   createCanvas(canvasW, canvasH);
   workX = PADDING;
   workY = PADDING;
@@ -72,6 +95,11 @@ function setup() {
   workH = canvasH - PADDING * 2;
   frameRate(ANIMATION_SPEED);
   resetThreads();
+  window.addEventListener("mobileviewchange", applyCanvasSize);
+}
+
+function windowResized() {
+  applyCanvasSize();
 }
 
 function getActiveColors() {
