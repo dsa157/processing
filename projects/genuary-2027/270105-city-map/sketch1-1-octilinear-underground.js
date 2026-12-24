@@ -240,8 +240,13 @@ function samplePolyline(ln, u) {
 }
 
 function computeLayout() {
-  canvasW = Math.min(windowWidth, MAX_WIDTH);
-  canvasH = Math.min(windowHeight, MAX_HEIGHT);
+  if (window.__mobileView) {
+    canvasW = 480;
+    canvasH = 800;
+  } else {
+    canvasW = Math.min(windowWidth, MAX_WIDTH);
+    canvasH = Math.min(windowHeight, MAX_HEIGHT);
+  }
   const innerW = canvasW - PADDING * 2;
   const innerH = canvasH - PADDING * 2;
   cellSize = Math.min(innerW / GRID_COLS, innerH / GRID_ROWS);
@@ -258,6 +263,10 @@ function setup() {
   createCanvas(canvasW, canvasH);
   frameRate(ANIMATION_SPEED);
   buildNetwork();
+  window.addEventListener("mobileviewchange", () => {
+    computeLayout();
+    resizeCanvas(canvasW, canvasH);
+  });
 }
 
 function windowResized() {
@@ -265,7 +274,9 @@ function windowResized() {
   resizeCanvas(canvasW, canvasH);
 }
 
-function mousePressed() {
+function mousePressed(event) {
+  if (event && event.target && event.target.tagName !== "CANVAS") return;
+  if (mouseX < 0 || mouseX > width || mouseY < 0 || mouseY > height) return;
   PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
 }
 

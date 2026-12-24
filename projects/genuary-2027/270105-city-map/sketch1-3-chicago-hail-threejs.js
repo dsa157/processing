@@ -29,7 +29,7 @@ const PADDING = 0; // default: 40
 const INVERT_BG = false; // default: false
 const SHOW_GRID = false; // default: false
 const SHOW_SHORTCUTS = false; // default: false (press H to toggle panel)
-const MAX_FRAMES = 786; // default: 900
+const MAX_FRAMES = 900; // default: 900
 const SAVE_FRAMES = false; // default: false
 const ANIMATION_SPEED = 60; // default: 30
 let PALETTE_INDEX = 0; // default: 0
@@ -43,6 +43,7 @@ const ROT_Y_SPEED = 0.008; // default: 0.004 (radians per frame around Y axis)
 const INITIAL_ROT_X = 0.2; // default: 0.52 (initial X tilt)
 const INITIAL_ROT_Z = 0.0; // default: 0.0 (initial Z tilt)
 const INITIAL_CAMERA_Z = 22.5; // default: 15.5
+const ZOOM = 0.9; // default: 1.0 (>1 zooms in, <1 zooms out)
 const DRAG_SENSITIVITY = 0.0075; // default: 0.0075
 
 // Micro-hail particle shower parameters (much smaller than 1-2)
@@ -91,6 +92,9 @@ function randRange(lo, hi) {
 
 // --- Viewport & DOM setup ---
 function getCanvasSize() {
+  if (window.__mobileView) {
+    return { w: 480, h: 800 };
+  }
   return {
     w: Math.max(240, Math.min(window.innerWidth, MAX_WIDTH) - (window.innerWidth > MAX_WIDTH ? 0 : PADDING * 0.5)),
     h: Math.max(240, Math.min(window.innerHeight - 64, MAX_HEIGHT))
@@ -142,7 +146,7 @@ host.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, size.w / size.h, 0.05, 200);
-camera.position.set(0, 0, INITIAL_CAMERA_Z);
+camera.position.set(0, 0, INITIAL_CAMERA_Z / ZOOM);
 
 const ambLight = new THREE.AmbientLight(0xffffff, 1.35 * CITY_BRIGHTNESS);
 scene.add(ambLight);
@@ -543,7 +547,7 @@ window.addEventListener("keydown", (e) => {
     cityGroup.rotation.x = INITIAL_ROT_X;
     cityGroup.rotation.y = 0;
     cityGroup.rotation.z = INITIAL_ROT_Z;
-    camera.position.z = INITIAL_CAMERA_Z;
+    camera.position.z = INITIAL_CAMERA_Z / ZOOM;
   } else if (e.key === "v" || e.key === "V") {
     toggleVideoRecording();
   } else if (e.key === "h" || e.key === "H") {
@@ -552,12 +556,15 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-window.addEventListener("resize", () => {
+function resizeViewport() {
   const s = getCanvasSize();
   camera.aspect = s.w / s.h;
   camera.updateProjectionMatrix();
   renderer.setSize(s.w, s.h);
-});
+}
+
+window.addEventListener("resize", resizeViewport);
+window.addEventListener("mobileviewchange", resizeViewport);
 
 // Initialize default hail & palette immediately while GLB downloads
 initHail();
@@ -610,13 +617,15 @@ function toggleVideoRecording() {
     isRecording = false;
     const blob = new Blob(recordedChunks, { type: mimeType || "video/webm" });
     const url = URL.createObjectURL(blob);
+    const filename = "chicago-city-" + Date.now() + ".webm";
     const link = document.createElement("a");
-    link.download = "chicago-city-" + Date.now() + ".webm";
+    link.download = filename;
     link.href = url;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     statusEl.style.display = "block";
     statusEl.textContent = "Saved video (" + recordedFrames + " frames).";
+    window.dispatchEvent(new CustomEvent("ccrecordstate", { detail: { recording: false, filename, status: "Saved " + filename } }));
     setTimeout(() => {
       if (!isRecording && !SAVE_FRAMES) statusEl.style.display = "none";
     }, 3500);
@@ -626,7 +635,10 @@ function toggleVideoRecording() {
   isRecording = true;
   statusEl.style.display = "block";
   statusEl.textContent = "Recording video 0 / " + MAX_FRAMES + " (press V to stop)";
+  window.dispatchEvent(new CustomEvent("ccrecordstate", { detail: { recording: true, status: "Recording WebM..." } }));
 }
+
+window.__toggleRecording = toggleVideoRecording;
 
 function saveCurrentFrame(num) {
   const link = document.createElement("a");
