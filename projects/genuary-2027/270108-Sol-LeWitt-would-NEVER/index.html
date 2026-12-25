@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genuary 2027 Day 8 — Sol LeWitt Would NEVER (Three.js)</title>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1012;
+      --panel: #17191d;
+      --border: #2a2e35;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --accent: #f0b429;
+      --danger: #e05252;
+      --ok: #38b27b;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+
+    .title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .title-group .subtitle {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .selector-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    label[for="sketch-select"] {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    select, button {
+      background: #202329;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    select {
+      min-width: 280px;
+      max-width: min(72vw, 440px);
+    }
+
+    button:hover, select:hover {
+      border-color: #464d59;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button.recording {
+      background: #3a1a1c;
+      border-color: var(--danger);
+      color: #ffd5d5;
+    }
+
+    button.marked {
+      background: #3a1a1c;
+      border-color: var(--danger);
+      color: #ffd5d5;
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow: auto;
+    }
+
+    #canvas-container {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+    }
+
+    #canvas-container canvas {
+      display: block;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+      border-radius: 2px;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      z-index: 10;
+    }
+
+    .footer-left, .footer-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-label input {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .ip-badge {
+      padding: 4px 8px;
+      border-radius: 5px;
+      background: #101216;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+
+    .ip-badge strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    #status-bar {
+      width: 100%;
+      display: none;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: #101216;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    #status-bar.visible {
+      display: flex;
+    }
+
+    #status-text {
+      word-break: break-all;
+      color: var(--text);
+    }
+
+    #copy-cmd-btn {
+      padding: 4px 8px;
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-group">
+      <h1>Genuary 2027 Day 8 — Sol LeWitt Would NEVER</h1>
+      <div class="subtitle">Three.js + GLSL Collection · Click canvas to cycle palette · Drag / move / click for sketch interaction</div>
+    </div>
+    <div class="selector-group">
+      <button id="prev-btn" type="button" title="Previous sketch">Prev</button>
+      <label for="sketch-select">Sketch:</label>
+      <select id="sketch-select"></select>
+      <button id="next-btn" type="button" title="Next sketch">Next</button>
+      <button id="mark-delete-btn" type="button" title="Mark or unmark current sketch for deletion">Mark for Deletion</button>
+      <button id="mark-next-btn" type="button" title="Mark current sketch for deletion and jump to next">Mark &amp; Next</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="canvas-container"></div>
+  </main>
+
+  <footer>
+    <div class="footer-left">
+      <label class="checkbox-label" title="Resize actual WebGL drawing buffer to 480x800 (persisted)">
+        <input type="checkbox" id="mobile-view-toggle" />
+        <span>Mobile View (480×800)</span>
+      </label>
+      <span class="ip-badge">Server: <strong id="server-ip">192.168.1.115:8000</strong></span>
+    </div>
+    <div class="footer-right">
+      <button id="copy-rm-btn" type="button" title="Copy rm command for all marked sketches">Copy rm (0)</button>
+      <button id="clear-marks-btn" type="button" title="Clear all deletion marks" style="display:none;">Clear Marks</button>
+      <button id="record-btn" type="button">Start Recording</button>
+      <button id="convert-mp4-btn" type="button">Convert to MP4</button>
+    </div>
+    <div id="status-bar" role="status" aria-live="polite">
+      <span id="status-text"></span>
+      <button id="copy-cmd-btn" type="button" style="display:none;">Copy ffmpeg Command</button>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const DEFAULT_LAN_IP = "192.168.1.115";
+      const DEFAULT_PORT = "8000";
+      const MOBILE_KEY = "cc_mobile_view";
+
+      const SKETCHES = [
+        // Brainstorm 1: Contrary / Subversive
+        { id: "1-1", title: "Baroque Velvet Chiaroscuro Burst", file: "sketch1-1-baroque-velvet-chiaroscuro-burst.js" },
+        { id: "1-2", title: "The Reluctant Drafter (Self-Sabotaging Cube)", file: "sketch1-2-reluctant-drafter-cube.js" },
+        { id: "1-3", title: "Impasto Oil Slap Palimpsest", file: "sketch1-3-impasto-oil-slap-palimpsest.js" },
+        { id: "1-4", title: "Gilded Kintsugi Erosion", file: "sketch1-4-gilded-kintsugi-erosion.js" },
+        { id: "1-5", title: "Scream of the Ink Wash (Fluid Advection)", file: "sketch1-5-scream-of-the-ink-wash.js" },
+        { id: "1-6", title: "Pure Silhouette Melt (1-Bit Wildcard)", file: "sketch1-6-pure-silhouette-melt.js" },
+        { id: "1-7", title: "Overstuffed Rococo Cloud Cathedral", file: "sketch1-7-overstuffed-rococo-cloud-cathedral.js" },
+        { id: "1-8", title: "The Lying Blueprint (Perspective Hallucination)", file: "sketch1-8-the-lying-blueprint.js" },
+        { id: "1-9", title: "Rotting Fresco Wall", file: "sketch1-9-rotting-fresco-wall.js" },
+        { id: "1-10", title: "Flesh-and-Bone Harmonic Pendulum", file: "sketch1-10-flesh-and-bone-harmonic-pendulum.js" },
+        { id: "1-11", title: "Emotional Smear (Zero Straight Segments)", file: "sketch1-11-emotional-smear.js" },
+        { id: "1-12", title: "Heavy Mezzotint Shadow Theater", file: "sketch1-12-heavy-mezzotint-shadow-theater.js" },
+        { id: "1-13", title: "Greedy Centerpiece (Anti-Non-Hierarchy)", file: "sketch1-13-greedy-centerpiece.js" },
+        { id: "1-14", title: "Photocopy Degeneration Shrine", file: "sketch1-14-photocopy-degeneration-shrine.js" },
+        { id: "1-15", title: "Weeping Neon Rain Window", file: "sketch1-15-weeping-neon-rain-window.js" },
+        { id: "1-16", title: "Single Unbroken Tantrum", file: "sketch1-16-single-unbroken-tantrum.js" },
+        { id: "1-17", title: "Glitched Baroque Tapestry (Warp/Weft Tear)", file: "sketch1-17-glitched-baroque-tapestry.js" },
+        { id: "1-18", title: "Obsessive Coral Calcification", file: "sketch1-18-obsessive-coral-calcification.js" },
+        { id: "1-19", title: "Drunken Typography Totem", file: "sketch1-19-drunken-typography-totem.js" },
+        { id: "1-20", title: "Iridescent Oil-Slick Puddle", file: "sketch1-20-iridescent-oil-slick-puddle.js" },
+        { id: "1-21", title: "Asymmetrical Red Dot (Extreme Negative Space)", file: "sketch1-21-asymmetrical-red-dot.js" },
+        { id: "1-22", title: "Melting Wax Candelabra (Subsurface Drip)", file: "sketch1-22-melting-wax-candelabra.js" },
+        { id: "1-23", title: "Fever-Dream Kaleidoscopic Stained Glass", file: "sketch1-23-fever-dream-stained-glass.js" },
+        { id: "1-24", title: "Magnetic Ferrofluid Spikes", file: "sketch1-24-magnetic-ferrofluid-spikes.js" },
+        { id: "1-25", title: "The Burned Manuscript (Live Ash & Ember)", file: "sketch1-25-the-burned-manuscript.js" },
+
+        // Brainstorm 2: Complementary / Adjacent / Homage
+        { id: "2-1", title: "Incomplete Open Cubes in 4D", file: "sketch2-1-incomplete-open-cubes-4d.js" },
+        { id: "2-2", title: "Wall Drawing #1180 (Live Infinite Execution)", file: "sketch2-2-wall-drawing-1180.js" },
+        { id: "2-3", title: "Non-Euclidean Isometric City", file: "sketch2-3-non-euclidean-isometric-city.js" },
+        { id: "2-4", title: "Four Directions, Zero Diagonal Overlap (Moiré)", file: "sketch2-4-four-directions-moire.js" },
+        { id: "2-5", title: "Wave Function Collapse Wall Grid", file: "sketch2-5-wave-function-collapse-grid.js" },
+        { id: "2-6", title: "Stereographic Sphere of Arcs", file: "sketch2-6-stereographic-sphere-arcs.js" },
+        { id: "2-7", title: "Combinatorial Color Wash Matrix", file: "sketch2-7-combinatorial-color-wash.js" },
+        { id: "2-8", title: "Planar Dual Graph Subdivision", file: "sketch2-8-planar-dual-graph.js" },
+        { id: "2-9", title: "Single Continuous Hilbert Cube", file: "sketch2-9-hilbert-cube.js" },
+        { id: "2-10", title: "Serial Rotation of a Single Cube", file: "sketch2-10-serial-rotation-cube.js" },
+        { id: "2-11", title: "Pure Horizontal Contour Terrain", file: "sketch2-11-horizontal-contour-terrain.js" },
+        { id: "2-12", title: "Chladni Nodal Wall Drawings", file: "sketch2-12-chladni-nodal-wall.js" },
+        { id: "2-13", title: "Modular Shadow-Clock Monolith", file: "sketch2-13-shadow-clock-monolith.js" },
+        { id: "2-14", title: "Recursive Subdivision Diptych", file: "sketch2-14-recursive-subdivision-diptych.js" },
+        { id: "2-15", title: "Zero Right Angles, Pure Triangles", file: "sketch2-15-zero-right-angles-triangles.js" },
+        { id: "2-16", title: "Sweep-Line Intersection Loom", file: "sketch2-16-sweep-line-loom.js" },
+        { id: "2-17", title: "Minimalist Hexagonal Isometric Stacking", file: "sketch2-17-hexagonal-isometric-stacking.js" },
+        { id: "2-18", title: "Graph-Colored Planar Mosaic", file: "sketch2-18-graph-colored-mosaic.js" },
+        { id: "2-19", title: "Strictly Concentric Orthogonal Squares", file: "sketch2-19-concentric-orthogonal-squares.js" },
+        { id: "2-20", title: "Markov Chain Scribble Instructions", file: "sketch2-20-markov-chain-scribble.js" },
+        { id: "2-21", title: "Risograph Overprint Wall Study", file: "sketch2-21-risograph-overprint-wall.js" },
+        { id: "2-22", title: "Raymarched Menger Modular Lattice", file: "sketch2-22-raymarched-menger-lattice.js" },
+        { id: "2-23", title: "Strict Diagonal Hatch Value Cube", file: "sketch2-23-diagonal-hatch-value-cube.js" },
+        { id: "2-24", title: "Exact Permutation Strip (All 24)", file: "sketch2-24-exact-permutation-strip.js" },
+        { id: "2-25", title: "Planar Slit-Scan Time-Crystal", file: "sketch2-25-slit-scan-time-crystal.js" },
+
+        // Brainstorm 3: Split / Hybrid & Paired Inversions
+        { id: "3-1", title: "Diptych: The Instruction vs. The Mistake", file: "sketch3-1-diptych-instruction-vs-mistake.js" },
+        { id: "3-2", title: "Obedient Grid, Rebellious Center", file: "sketch3-2-obedient-grid-rebellious-center.js" },
+        { id: "3-3", title: "The Draftsman's Panic Attack", file: "sketch3-3-draftsmans-panic-attack.js" },
+        { id: "3-4", title: "Half Straight, Half Dripping (1-Bit)", file: "sketch3-4-half-straight-half-dripping.js" },
+        { id: "3-5", title: "Watercolor Bleed Over Blueprint", file: "sketch3-5-watercolor-bleed-over-blueprint.js" },
+        { id: "3-6", title: "Baroque Frame, Empty Grid", file: "sketch3-6-baroque-frame-empty-grid.js" },
+        { id: "3-7", title: "Permuted Cubes Under Heavy Gravity", file: "sketch3-7-permuted-cubes-heavy-gravity.js" },
+        { id: "3-8", title: "Rule-Based Color, Chaotic Form", file: "sketch3-8-rule-based-color-chaotic-form.js" },
+        { id: "3-9", title: "Chaotic Color, Rigid Form", file: "sketch3-9-chaotic-color-rigid-form.js" },
+        { id: "3-10", title: "The Censoring Grid", file: "sketch3-10-the-censoring-grid.js" },
+        { id: "3-11", title: "Straight Lines Forming a Human Gesture", file: "sketch3-11-straight-lines-human-gesture.js" },
+        { id: "3-12", title: "Split Material Sphere (Plaster vs. Mercury)", file: "sketch3-12-split-material-sphere.js" },
+        { id: "3-13", title: "Instruction Manual on Fire", file: "sketch3-13-instruction-manual-on-fire.js" },
+        { id: "3-14", title: "Self-Correcting Chaos (Annealing Lattice)", file: "sketch3-14-self-correcting-chaos.js" },
+        { id: "3-15", title: "Hard Grid, Soft Glitch Ghost", file: "sketch3-15-hard-grid-soft-glitch-ghost.js" },
+        { id: "3-16", title: "Geological Stratigraphy of Order", file: "sketch3-16-geological-stratigraphy-of-order.js" },
+        { id: "3-17", title: "Symmetry Breaker (One Roguish Tile)", file: "sketch3-17-symmetry-breaker-rogue-tile.js" },
+        { id: "3-18", title: "Chladni Dust Meets Wind", file: "sketch3-18-chladni-dust-meets-wind.js" },
+        { id: "3-19", title: "Risograph Overprint + Tear", file: "sketch3-19-risograph-overprint-tear.js" },
+        { id: "3-20", title: "Shadow vs. Object Inversion", file: "sketch3-20-shadow-vs-object-inversion.js" },
+        { id: "3-21", title: "Recursive Cage Holding a Cloud", file: "sketch3-21-recursive-cage-holding-cloud.js" },
+        { id: "3-22", title: "Typographic Rules Dissolved by Slit-Scan", file: "sketch3-22-typographic-rules-slit-scan.js" },
+        { id: "3-23", title: "Isometric Skeleton, Painted Skin", file: "sketch3-23-isometric-skeleton-painted-skin.js" },
+        { id: "3-24", title: "Magnetic Grid vs. Fluid Heart", file: "sketch3-24-magnetic-grid-fluid-heart.js" },
+        { id: "3-25", title: "The Unfinished Wall (Live Eraser)", file: "sketch3-25-unfinished-wall-live-eraser.js" },
+
+        // Brainstorm 4: Non-Euclidean / Hyperbolic Grids
+        { id: "4-1", title: "Poincaré Wall Drawing #404 (Möbius Geodesic Loom)", file: "sketch4-1-poincare-wall-drawing-404.js" },
+        { id: "4-2", title: "Hyperbolic Saddle Wireframe (Pringle Lattice)", file: "sketch4-2-hyperbolic-saddle-wireframe.js" },
+        { id: "4-3", title: "1-Bit {7, 3} Heptagonal Tiling", file: "sketch4-3-1bit-heptagonal-tiling.js" },
+        { id: "4-4", title: "Klein-Model Straight-Line Illusion", file: "sketch4-4-klein-straight-line-illusion.js" },
+        { id: "4-5", title: "Upper Half-Plane Stratigraphic Arches", file: "sketch4-5-upper-half-plane-arches.js" },
+        { id: "4-6", title: "Spherical Elliptic Cube-Grid (S²)", file: "sketch4-6-spherical-elliptic-cube-grid.js" },
+        { id: "4-7", title: "Single Unbroken Hyperbolic Peano Path", file: "sketch4-7-hyperbolic-peano-path.js" },
+        { id: "4-8", title: "Escher Circle-Limit Risograph Overprint", file: "sketch4-8-escher-risograph-overprint.js" },
+        { id: "4-9", title: "Horocycle Concentric Drift", file: "sketch4-9-horocycle-concentric-drift.js" },
+        { id: "4-10", title: "3D Hyperbolic Honeycomb ({4, 3, 5} Vault)", file: "sketch4-10-hyperbolic-honeycomb-vault.js" },
+        { id: "4-11", title: "Zero Circles, Pure Hyperbolic Geodesic Chords", file: "sketch4-11-hyperbolic-crochet-chords.js" },
+        { id: "4-12", title: "Warped Swiss Grid on a Pseudosphere", file: "sketch4-12-warped-swiss-pseudosphere.js" },
+        { id: "4-13", title: "Hyperbolic Wave-Interference Moiré", file: "sketch4-13-hyperbolic-wave-moire.js" },
+        { id: "4-14", title: "Subtractive Carve: Hyperbolic Mezzotint Void", file: "sketch4-14-mezzotint-void.js" },
+        { id: "4-15", title: "Strictly Horizontal Slit-Scan Hyperbolic Grid", file: "sketch4-15-slit-scan-hyperbolic.js" },
+        { id: "4-16", title: "Hyperbolic Wave Function Collapse Mosaic", file: "sketch4-16-hyperbolic-wfc-mosaic.js" },
+        { id: "4-17", title: "Torus vs. Hyperbolic Genus-2 Fundamental Domain", file: "sketch4-17-genus2-fundamental-domain.js" },
+        { id: "4-18", title: "Pure RYB Hyperbolic Stained Lattice (De Stijl)", file: "sketch4-18-de-stijl-hyperbolic.js" },
+        { id: "4-19", title: "Hyperbolic Tree & Dual Grid (Cayley Graph)", file: "sketch4-19-cayley-tree-dual.js" },
+        { id: "4-20", title: "Chladni Eigenfunctions on a Hyperbolic Disk", file: "sketch4-20-chladni-hyperbolic.js" },
+        { id: "4-21", title: "Non-Euclidean Architectural Room (H²×R)", file: "sketch4-21-h2xr-column-hall.js" },
+        { id: "4-22", title: "Dots Only — Hyperbolic Stipple Grid", file: "sketch4-22-hyperbolic-stipple-grid.js" },
+        { id: "4-23", title: "Palimpsest of Shrinking Geodesics", file: "sketch4-23-palimpsest-geodesics.js" },
+        { id: "4-24", title: "Hyperbolic Origami Folding Grid", file: "sketch4-24-hyperbolic-origami.js" },
+        { id: "4-25", title: "Diptych: Euclidean Truth vs. Hyperbolic Drift", file: "sketch4-25-euclidean-hyperbolic-diptych.js" },
+
+        // Brainstorm 5: Real-Time Kinetic Rule Negotiation
+        { id: "5-1", title: "The Amending Wall (Live Clause Rewrite)", file: "sketch5-1-the-amending-wall.js" },
+        { id: "5-2", title: "Two Drafters, One Line Rule (1-Bit)", file: "sketch5-2-two-drafters-one-line-rule.js" },
+        { id: "5-3", title: "Self-Balancing Force-Directed Blueprint", file: "sketch5-3-self-balancing-blueprint.js" },
+        { id: "5-4", title: "Bidding Grid (Auction of Space)", file: "sketch5-4-bidding-grid.js" },
+        { id: "5-5", title: "Contradiction Propagator (Live WFC Backtracker)", file: "sketch5-5-contradiction-propagator.js" },
+        { id: "5-6", title: "Zero Overlaps Allowed (Kinetic Packing)", file: "sketch5-6-zero-overlaps-allowed.js" },
+        { id: "5-7", title: "Rule-Switching Cellular Strata", file: "sketch5-7-rule-switching-strata.js" },
+        { id: "5-8", title: "The Reluctant Symmetry Mirror", file: "sketch5-8-reluctant-symmetry-mirror.js" },
+        { id: "5-9", title: "Chromatic Quorum (Graph-Coloring Consensus)", file: "sketch5-9-chromatic-quorum.js" },
+        { id: "5-10", title: "Single Unbroken Path Negotiating Obstacles", file: "sketch5-10-single-unbroken-path.js" },
+        { id: "5-11", title: "Harmonic Quorum Pendulum Array", file: "sketch5-11-harmonic-quorum-pendulums.js" },
+        { id: "5-12", title: "Risograph Registration Tug-of-War", file: "sketch5-12-risograph-registration.js" },
+        { id: "5-13", title: "Pure Horizontal Bars Negotiating Weight", file: "sketch5-13-horizontal-bars-weight.js" },
+        { id: "5-14", title: "Predator-Prey Geometric Ecosystem", file: "sketch5-14-predator-prey-geometric-ecosystem.js" },
+        { id: "5-15", title: "Gravity vs. Grid (Physics Interrupt)", file: "sketch5-15-gravity-vs-grid.js" },
+        { id: "5-16", title: "Shadow-Law Negotiation", file: "sketch5-16-shadow-law-negotiation.js" },
+        { id: "5-17", title: "Four Directions, Strict Quota", file: "sketch5-17-four-directions-strict-quota.js" },
+        { id: "5-18", title: "Optical Moiré Phase-Lock Loop", file: "sketch5-18-optical-moire-phase-lock.js" },
+        { id: "5-19", title: "Architectural L-System Pruning Engine", file: "sketch5-19-architectural-lsystem-pruning.js" },
+        { id: "5-20", title: "Subtractive Palimpsest (Draw vs. Erase)", file: "sketch5-20-subtractive-palimpsest.js" },
+        { id: "5-21", title: "Markov Grammar Duel", file: "sketch5-21-markov-grammar-duel.js" },
+        { id: "5-22", title: "Topographic Contour Equilibrium", file: "sketch5-22-topographic-contour-equilibrium.js" },
+        { id: "5-23", title: "De Stijl Tension Frame (Sliding Mullions)", file: "sketch5-23-de-stijl-tension-frame.js" },
+        { id: "5-24", title: "Raymarched SDF Boolean Negotiation", file: "sketch5-24-raymarched-sdf-boolean-negotiation.js" },
+        { id: "5-25", title: "The Endless Audit (Live Instruction Ticker)", file: "sketch5-25-the-endless-audit.js" },
+
+        // Brainstorm 6: Self-Modifying Instruction Sets
+        { id: "6-1", title: "The Living Certificate (Self-Overwriting Punchcard)", file: "sketch6-1-living-certificate-punchcard.js" },
+        { id: "6-2", title: "2D Turmite Wall Painter", file: "sketch6-2-turmite-wall-painter.js" },
+        { id: "6-3", title: "1-Bit Self-Mutating Wireworld", file: "sketch6-3-1bit-wireworld.js" },
+        { id: "6-4", title: "Recursive L-System Grammar Mutator", file: "sketch6-4-lsystem-grammar-mutator.js" },
+        { id: "6-5", title: "Quine Cube Matrix (Code = Geometry)", file: "sketch6-5-quine-cube-matrix.js" },
+        { id: "6-6", title: "Single Unbroken Turtle Rewriting Its Step Angle", file: "sketch6-6-unbroken-turtle-angle.js" },
+        { id: "6-7", title: "Bytecode Stack-Machine Relief", file: "sketch6-7-bytecode-stack-relief.js" },
+        { id: "6-8", title: "Self-Editing FBO Shader Kernel", file: "sketch6-8-self-editing-fbo-kernel.js" },
+        { id: "6-9", title: "Genetic Wall-Drawing Breeder", file: "sketch6-9-genetic-wall-breeder.js" },
+        { id: "6-10", title: "Strictly Horizontal Strips Rewriting Order", file: "sketch6-10-horizontal-strip-sorter.js" },
+        { id: "6-11", title: "Markov Matrix Learning From Its Own Trail", file: "sketch6-11-markov-trail-walker.js" },
+        { id: "6-12", title: "Escher-Style Reflective Blueprint (Self-Mirroring SDF)", file: "sketch6-12-reflective-blueprint-sdf.js" },
+        { id: "6-13", title: "Risograph Stencil Cutter (Output Becomes Mask)", file: "sketch6-13-risograph-stencil-cutter.js" },
+        { id: "6-14", title: "Zero Color, Pure Shadow-Casting Rule Blocks", file: "sketch6-14-shadow-casting-rule-blocks.js" },
+        { id: "6-15", title: "Core-War Architectural Arena", file: "sketch6-15-core-war-architectural-arena.js" },
+        { id: "6-16", title: "Self-Subdividing Golden Ratio Tree", file: "sketch6-16-self-subdividing-golden-ratio-tree.js" },
+        { id: "6-17", title: "Four-Direction Hatch Rewriting Neighbor Rules", file: "sketch6-17-four-direction-hatch-rules.js" },
+        { id: "6-18", title: "Chladni Eigenmode Feedback Loop", file: "sketch6-18-chladni-eigenmode-feedback.js" },
+        { id: "6-19", title: "Origami Crease-Code Compiler", file: "sketch6-19-origami-crease-code-compiler.js" },
+        { id: "6-20", title: "Dots Only — Self-Rewriting Stipple Automaton", file: "sketch6-20-stipple-automaton-dots.js" },
+        { id: "6-21", title: "Slit-Scan Tape Loop (History Overwrites Present)", file: "sketch6-21-slit-scan-tape-loop.js" },
+        { id: "6-22", title: "Hyperbolic Reflection Rule-Switcher", file: "sketch6-22-hyperbolic-reflection-switcher.js" },
+        { id: "6-23", title: "De Stijl Compiler (Grid Reads Own Proportions)", file: "sketch6-23-de-stijl-compiler.js" },
+        { id: "6-24", title: "Raymarched Boolean Stack-Compiler", file: "sketch6-24-raymarched-boolean-stack.js" },
+        { id: "6-25", title: "The Endless Errata Sheet", file: "sketch6-25-endless-errata-sheet.js" }
+      ];
+
+      const selectEl = document.getElementById("sketch-select");
+      const prevBtn = document.getElementById("prev-btn");
+      const nextBtn = document.getElementById("next-btn");
+      const markDeleteBtn = document.getElementById("mark-delete-btn");
+      const markNextBtn = document.getElementById("mark-next-btn");
+      const copyRmBtn = document.getElementById("copy-rm-btn");
+      const clearMarksBtn = document.getElementById("clear-marks-btn");
+      const mobileToggle = document.getElementById("mobile-view-toggle");
+      const MARKED_KEY = "cc_marked_delete";
+
+      function loadMarkedSet() {
+        try {
+          const raw = localStorage.getItem(MARKED_KEY);
+          const arr = raw ? JSON.parse(raw) : [];
+          return new Set(Array.isArray(arr) ? arr : []);
+        } catch (err) {
+          return new Set();
+        }
+      }
+
+      function saveMarkedSet(set) {
+        try {
+          localStorage.setItem(MARKED_KEY, JSON.stringify(Array.from(set)));
+        } catch (err) {}
+      }
+
+      const markedSet = loadMarkedSet();
+      const serverIpEl = document.getElementById("server-ip");
+      const recordBtn = document.getElementById("record-btn");
+      const convertMp4Btn = document.getElementById("convert-mp4-btn");
+      const statusBar = document.getElementById("status-bar");
+      const statusText = document.getElementById("status-text");
+      const copyCmdBtn = document.getElementById("copy-cmd-btn");
+
+      // Prevent clicks on chrome from leaking to canvas handlers
+      document.querySelector("header").addEventListener("click", function (e) { e.stopPropagation(); });
+      document.querySelector("footer").addEventListener("click", function (e) { e.stopPropagation(); });
+
+      // Server IP badge (never show localhost)
+      function updateServerIp() {
+        const host = window.location.hostname;
+        const port = window.location.port || DEFAULT_PORT;
+        const isLocal = !host || host === "localhost" || host === "127.0.0.1" || window.location.protocol === "file:";
+        serverIpEl.textContent = (isLocal ? DEFAULT_LAN_IP : host) + ":" + port;
+      }
+      updateServerIp();
+
+      // Mobile view toggle (persisted across refreshes, resizes actual drawing buffer)
+      function applyMobileState(isMobile, dispatchEvent) {
+        document.body.dataset.mobileView = isMobile ? "true" : "false";
+        mobileToggle.checked = !!isMobile;
+        try {
+          localStorage.setItem(MOBILE_KEY, isMobile ? "true" : "false");
+        } catch (err) {}
+        if (dispatchEvent) {
+          window.dispatchEvent(new CustomEvent("mobileviewchange", { detail: { mobile: !!isMobile } }));
+          if (window.__CC_RENDERER && typeof window.__CC_RENDERER.setSize === "function" && isMobile) {
+            // Ensure drawing buffer reflects 480x800 if a sketch didn't resize itself
+            const c = window.__CC_CANVAS || window.__CC_RENDERER.domElement;
+            if (c && (c.width !== 480 || c.height !== 800)) {
+              window.__CC_RENDERER.setSize(480, 800, true);
+            }
+          }
+        }
+      }
+
+      let savedMobile = false;
+      try {
+        savedMobile = localStorage.getItem(MOBILE_KEY) === "true";
+      } catch (err) {}
+      applyMobileState(savedMobile, false);
+
+      mobileToggle.addEventListener("change", function () {
+        applyMobileState(mobileToggle.checked, true);
+      });
+
+      function showStatus(message, ffmpegCommand) {
+        statusBar.classList.add("visible");
+        statusText.textContent = message;
+        if (ffmpegCommand) {
+          copyCmdBtn.style.display = "inline-block";
+          copyCmdBtn.dataset.cmd = ffmpegCommand;
+        } else {
+          copyCmdBtn.style.display = "none";
+          copyCmdBtn.dataset.cmd = "";
+        }
+      }
+
+      copyCmdBtn.addEventListener("click", function () {
+        const cmd = copyCmdBtn.dataset.cmd;
+        if (!cmd) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(cmd).then(function () {
+            copyCmdBtn.textContent = "Copied!";
+            setTimeout(function () { copyCmdBtn.textContent = "Copy ffmpeg Command"; }, 1400);
+          });
+        } else {
+          window.prompt("Copy this ffmpeg command:", cmd);
+        }
+      });
+
+      // Recording & MP4 conversion
+      let mediaRecorder = null;
+      let recordedChunks = [];
+      let lastWebmFilename = "sketch.webm";
+      let recordRafId = null;
+      let activeMaxFrames = 900;
+
+      async function detectMaxFrames(file) {
+        if (typeof window.__CC_MAX_FRAMES === "number" && !Number.isNaN(window.__CC_MAX_FRAMES)) {
+          return window.__CC_MAX_FRAMES;
+        }
+        try {
+          const res = await fetch(file + "?v=" + Date.now(), { cache: "no-store" });
+          if (res.ok) {
+            const src = await res.text();
+            const m = src.match(/\b(?:const|let|var)\s+MAX_FRAMES\s*=\s*(\d+)/);
+            if (m) return parseInt(m[1], 10);
+          }
+        } catch (err) {}
+        return 900;
+      }
+
+      function getCurrentBaseName() {
+        const activeFile = selectEl.value || "sketch.js";
+        return activeFile.replace(/\.js$/i, "");
+      }
+
+      recordBtn.addEventListener("click", async function () {
+        const canvas = window.__CC_CANVAS || document.querySelector("#canvas-container canvas");
+        if (!canvas) {
+          showStatus("No canvas found to record.");
+          return;
+        }
+
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          if (recordRafId !== null) {
+            cancelAnimationFrame(recordRafId);
+            recordRafId = null;
+          }
+          mediaRecorder.stop();
+          return;
+        }
+
+        if (typeof canvas.captureStream !== "function" || typeof MediaRecorder === "undefined") {
+          showStatus("MediaRecorder / captureStream is not supported in this browser.");
+          return;
+        }
+
+        const activeFile = selectEl.value || "sketch.js";
+        activeMaxFrames = await detectMaxFrames(activeFile);
+
+        try {
+          const stream = canvas.captureStream(30);
+          const preferredTypes = [
+            "video/webm;codecs=vp9",
+            "video/webm;codecs=vp8",
+            "video/webm"
+          ];
+          let mimeType = "";
+          for (let i = 0; i < preferredTypes.length; i++) {
+            if (MediaRecorder.isTypeSupported(preferredTypes[i])) {
+              mimeType = preferredTypes[i];
+              break;
+            }
+          }
+
+          recordedChunks = [];
+          mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+
+          mediaRecorder.ondataavailable = function (event) {
+            if (event.data && event.data.size > 0) {
+              recordedChunks.push(event.data);
+            }
+          };
+
+          mediaRecorder.onstop = function () {
+            if (recordRafId !== null) {
+              cancelAnimationFrame(recordRafId);
+              recordRafId = null;
+            }
+            const blob = new Blob(recordedChunks, { type: mimeType || "video/webm" });
+            lastWebmFilename = getCurrentBaseName() + ".webm";
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = lastWebmFilename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+
+            recordBtn.textContent = "Start Recording";
+            recordBtn.classList.remove("recording");
+            showStatus("Saved " + lastWebmFilename + ". Click 'Convert to MP4' for ffmpeg command.");
+          };
+
+          const recordFps = (typeof window.__CC_FPS === "number" && window.__CC_FPS > 0) ? window.__CC_FPS : 30;
+          const targetDurationMs = activeMaxFrames > 0 ? (activeMaxFrames / recordFps) * 1000 : 0;
+          const recordStartTime = performance.now();
+
+          mediaRecorder.start();
+          recordBtn.textContent = "Stop Recording";
+          recordBtn.classList.add("recording");
+
+          function tickRecord(now) {
+            if (!mediaRecorder || mediaRecorder.state !== "recording") {
+              recordRafId = null;
+              return;
+            }
+            const elapsedMs = (now || performance.now()) - recordStartTime;
+            const estFrame = Math.min(activeMaxFrames || Infinity, Math.floor((elapsedMs / 1000) * recordFps));
+            if (activeMaxFrames > 0) {
+              showStatus(
+                "Recording frame " + estFrame + " / " + activeMaxFrames +
+                " (" + (elapsedMs / 1000).toFixed(2) + "s / " + (targetDurationMs / 1000).toFixed(2) + "s)..."
+              );
+              if (elapsedMs >= targetDurationMs) {
+                recordRafId = null;
+                mediaRecorder.stop();
+                return;
+              }
+            } else {
+              showStatus("Recording " + (elapsedMs / 1000).toFixed(2) + "s (MAX_FRAMES = 0, press Stop to finish)...");
+            }
+            recordRafId = requestAnimationFrame(tickRecord);
+          }
+          recordRafId = requestAnimationFrame(tickRecord);
+        } catch (err) {
+          showStatus("Recording failed: " + err.message);
+        }
+      });
+
+      convertMp4Btn.addEventListener("click", function () {
+        const inputName = lastWebmFilename || (getCurrentBaseName() + ".webm");
+        const outputName = inputName.replace(/\.webm$/i, ".mp4");
+        const cmd = "ffmpeg -i \"" + inputName + "\" -c:v libx264 -pix_fmt yuv420p -movflags +faststart \"" + outputName + "\"";
+        showStatus("Client-side ffmpeg.wasm unavailable offline; run: " + cmd, cmd);
+      });
+
+      function navigateTo(file) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("sketch", file);
+        window.location.href = url.toString();
+      }
+
+      async function filterExistingSketches(list) {
+        if (window.location.protocol === "file:") {
+          return list;
+        }
+        const bust = Date.now();
+        const checks = await Promise.all(list.map(async function (s) {
+          try {
+            const res = await fetch(s.file + "?v=" + bust, { method: "HEAD", cache: "no-store" });
+            return res.ok ? s : null;
+          } catch (err) {
+            return s;
+          }
+        }));
+        const filtered = checks.filter(Boolean);
+        return filtered.length ? filtered : list;
+      }
+
+      function populateDropdown(available, activeFile) {
+        selectEl.innerHTML = "";
+        const groups = [
+          { label: "Brainstorm 1 — Contrary / Subversive", prefix: "1-" },
+          { label: "Brainstorm 2 — Complementary / Homage", prefix: "2-" },
+          { label: "Brainstorm 3 — Split / Hybrid", prefix: "3-" },
+          { label: "Brainstorm 4 — Non-Euclidean / Hyperbolic Grids", prefix: "4-" },
+          { label: "Brainstorm 5 — Real-Time Kinetic Rule Negotiation", prefix: "5-" },
+          { label: "Brainstorm 6 — Self-Modifying Instruction Sets", prefix: "6-" }
+        ];
+
+        groups.forEach(function (group) {
+          const items = available.filter(function (s) { return s.id.indexOf(group.prefix) === 0; });
+          if (!items.length) return;
+          const optgroup = document.createElement("optgroup");
+          optgroup.label = group.label;
+          items.forEach(function (s) {
+            const opt = document.createElement("option");
+            opt.value = s.file;
+            const prefix = markedSet.has(s.file) ? "[DEL] " : "";
+            opt.textContent = prefix + s.id + " — " + s.title;
+            if (s.file === activeFile) opt.selected = true;
+            optgroup.appendChild(opt);
+          });
+          selectEl.appendChild(optgroup);
+        });
+      }
+
+      async function init() {
+        const available = await filterExistingSketches(SKETCHES);
+        const params = new URLSearchParams(window.location.search);
+        const requested = params.get("sketch");
+        const found = available.find(function (s) { return s.file === requested; });
+        const current = found || available[0];
+        const currentFile = current.file;
+        const currentIndex = available.findIndex(function (s) { return s.file === currentFile; });
+
+        populateDropdown(available, currentFile);
+        lastWebmFilename = currentFile.replace(/\.js$/i, "") + ".webm";
+
+        // Prune marks for files that were already deleted from disk
+        const availableFiles = new Set(available.map(function (s) { return s.file; }));
+        let pruned = false;
+        Array.from(markedSet).forEach(function (f) {
+          if (!availableFiles.has(f)) {
+            markedSet.delete(f);
+            pruned = true;
+          }
+        });
+        if (pruned) saveMarkedSet(markedSet);
+
+        function refreshDeleteUI() {
+          const isMarked = markedSet.has(currentFile);
+          markDeleteBtn.textContent = isMarked ? "Marked (Undo)" : "Mark for Deletion";
+          markDeleteBtn.classList.toggle("marked", isMarked);
+          const count = markedSet.size;
+          copyRmBtn.textContent = "Copy rm (" + count + ")";
+          copyRmBtn.disabled = count === 0;
+          clearMarksBtn.style.display = count > 0 ? "inline-block" : "none";
+          populateDropdown(available, currentFile);
+        }
+        refreshDeleteUI();
+
+        markDeleteBtn.addEventListener("click", function () {
+          if (markedSet.has(currentFile)) {
+            markedSet.delete(currentFile);
+          } else {
+            markedSet.add(currentFile);
+          }
+          saveMarkedSet(markedSet);
+          refreshDeleteUI();
+        });
+
+        markNextBtn.addEventListener("click", function () {
+          markedSet.add(currentFile);
+          saveMarkedSet(markedSet);
+          const idx = (currentIndex + 1) % available.length;
+          navigateTo(available[idx].file);
+        });
+
+        copyRmBtn.addEventListener("click", function () {
+          const files = Array.from(markedSet);
+          if (!files.length) return;
+          const cmd = "rm " + files.map(function (f) { return "\"" + f + "\""; }).join(" ");
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(cmd).then(function () {
+              showStatus("Copied rm command for " + files.length + " sketch(es): " + cmd, cmd);
+              copyCmdBtn.textContent = "Copy rm Command";
+            });
+          } else {
+            showStatus("Run in workspace: " + cmd, cmd);
+            copyCmdBtn.textContent = "Copy rm Command";
+          }
+        });
+
+        clearMarksBtn.addEventListener("click", function () {
+          markedSet.clear();
+          saveMarkedSet(markedSet);
+          refreshDeleteUI();
+          showStatus("Cleared all deletion marks.");
+        });
+
+        selectEl.addEventListener("change", function () {
+          navigateTo(selectEl.value);
+        });
+
+        prevBtn.addEventListener("click", function () {
+          const idx = (currentIndex - 1 + available.length) % available.length;
+          navigateTo(available[idx].file);
+        });
+
+        nextBtn.addEventListener("click", function () {
+          const idx = (currentIndex + 1) % available.length;
+          navigateTo(available[idx].file);
+        });
+
+        const scriptEl = document.createElement("script");
+        scriptEl.src = currentFile + "?v=" + Date.now();
+        scriptEl.onerror = function () {
+          showStatus("Failed to load sketch script: " + currentFile);
+        };
+        document.body.appendChild(scriptEl);
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
