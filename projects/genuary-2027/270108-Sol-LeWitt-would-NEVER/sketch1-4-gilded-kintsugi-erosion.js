@@ -1,7 +1,7 @@
 /**
  * Sketch 1-4: Gilded Kintsugi Erosion
  * Prompt: Genuary 2027 Day 8: Sol LeWitt would NEVER — Three.js shattered monolith repaired with glowing gold seams.
- * Version: 2026.12.25.14.25.00
+ * Version: 2026.12.25.14.46.00
  */
 (() => {
   // --- Parameters (original defaults noted) ---
@@ -24,6 +24,9 @@
   const AUTO_ROT_X_TURNS = 1; // default: 1 (integer full 360° X turns per loop)
   const AUTO_ROT_Y_TURNS = 2; // default: 2 (integer full 360° Y turns per loop)
   const AUTO_ROT_Z_TURNS = 1; // default: 1 (integer full 360° Z turns per loop)
+  const CRACK_IMPULSE = 0.85; // default: 0.85 (extra burst spread on click)
+  const CRACK_DECAY = 0.945; // default: 0.945 (how quickly click crack settles back into loop)
+  const CRACK_FLARE = 1.65; // default: 1.65 (extra gold seam glow boost on click)
 
   // 7 Color Palettes: [bg, stoneDark, stoneLight, goldEdge, ambientRim]
   const PALETTES = [
@@ -292,6 +295,11 @@
   window.addEventListener("mobileviewchange", resize);
 
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+  const raycaster = new THREE.Raycaster();
+  const clickNdc = new THREE.Vector2();
+  const crackOrigin = new THREE.Vector3(0, 0, 0);
+  let crackEnergy = 0; // 0 = pure seamless loop, >0 = clicked fracture burst decaying back to 0
+
   renderer.domElement.addEventListener("pointermove", (e) => {
     const rect = renderer.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -299,10 +307,34 @@
     pointer.ty = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
   });
 
+  // Clicking cracks the monolith open instead of changing palettes
   renderer.domElement.addEventListener("click", (e) => {
     if (e.target !== renderer.domElement) return;
-    PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
-    applyPalette();
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    clickNdc.set(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+    );
+    raycaster.setFromCamera(clickNdc, camera);
+    const hits = raycaster.intersectObjects(monolith.children, false);
+    if (hits.length > 0) {
+      crackOrigin.copy(hits[0].point);
+      monolith.worldToLocal(crackOrigin);
+    } else {
+      crackOrigin.set(clickNdc.x * 1.2, clickNdc.y * 1.6, 0);
+    }
+    crackEnergy = Math.min(1.6, crackEnergy + 1.0);
+  });
+
+  // Optional keyboard shortcut P to cycle palettes
+  window.addEventListener("keydown", (e) => {
+    const tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (e.key === "p" || e.key === "P") {
+      PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
+      applyPalette();
+    }
   });
 
   let frameCount = 0;
@@ -325,19 +357,27 @@
     pointer.x += (pointer.tx - pointer.x) * 0.07;
     pointer.y += (pointer.ty - pointer.y) * 0.07;
 
+    // Decay click crack impulse cleanly back to zero so idle playback stays seamless
+    crackEnergy *= CRACK_DECAY;
+    if (crackEnergy < 0.002) crackEnergy = 0;
+
     // Seamless automated expansion and contraction cycle (0 -> 1 -> 0 with ease-in-out)
     const rawWave = 0.5 - 0.5 * Math.cos(angle * EXPAND_CYCLES);
     const smoothExpand = rawWave * rawWave * (3.0 - 2.0 * rawWave);
-    const explode = EXPAND_MIN + smoothExpand * (SHATTER_SPREAD - EXPAND_MIN);
+    const baseExplode = EXPAND_MIN + smoothExpand * (SHATTER_SPREAD - EXPAND_MIN);
 
     for (let i = 0; i < shards.length; i++) {
       const s = shards[i];
-      const wobble = Math.sin(angle * 3.0 + s.phase) * 0.04 * smoothExpand;
-      s.mesh.position.copy(s.home).addScaledVector(s.dir, explode + wobble);
+      const wobble = Math.sin(angle * 3.0 + s.phase) * 0.04 * (smoothExpand + crackEnergy * 0.5);
+      // Shards nearest the click point burst open harder
+      const distToHit = s.home.distanceTo(crackOrigin);
+      const localBurst = crackEnergy * CRACK_IMPULSE * (0.45 + 0.85 * Math.exp(-distToHit * 0.65));
+      const totalExplode = baseExplode + localBurst;
+      s.mesh.position.copy(s.home).addScaledVector(s.dir, totalExplode + wobble);
       s.mesh.rotation.set(
-        s.rotAxis.x * explode * 0.9,
-        s.rotAxis.y * explode * 0.9,
-        s.rotAxis.z * explode * 0.9
+        s.rotAxis.x * totalExplode * 0.9,
+        s.rotAxis.y * totalExplode * 0.9,
+        s.rotAxis.z * totalExplode * 0.9
       );
     }
 
@@ -346,6 +386,7 @@
     monolith.rotation.y = -0.25 + angle * AUTO_ROT_Y_TURNS + pointer.x * 0.95;
     monolith.rotation.z = 0.11 + angle * AUTO_ROT_Z_TURNS + pointer.x * pointer.y * 0.35;
     uniforms.uLightPos.value.set(Math.sin(angle) * 3.5 + pointer.x * 2.5, 2.8 + pointer.y * 2.0, 3.8);
+    uniforms.uGoldEmissive.value = GOLD_EMISSIVE + crackEnergy * CRACK_FLARE;
     uniforms.uTime.value = angle;
 
     const sp = sparkGeo.attributes.position.array;
@@ -437,7 +478,7 @@
 
     const footerEl = document.createElement("div");
     footerEl.style.cssText = "font-size:11px;color:rgba(255,255,255,0.58);border-top:1px solid rgba(255,255,255,0.12);padding-top:8px;";
-    footerEl.textContent = "Press I to close · Click canvas to cycle palette";
+    footerEl.textContent = "Click to crack open · P to cycle palette · Press I to close";
 
     overlay.appendChild(heading);
     overlay.appendChild(promptEl);
