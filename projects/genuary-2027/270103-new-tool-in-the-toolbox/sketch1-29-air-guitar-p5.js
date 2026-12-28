@@ -1,10 +1,9 @@
 /**
- * 1-29 (p5.js): Glowing Air Guitar (Full-Body Pose Detection + Chord Synth)
- * Genuary 2027 Day 3: "A New Tool in the Toolbox" — p5.js + MediaPipe Pose Landmarker
+ * Glowing Air Guitar (Full-Body Pose Detection + Chord Synth)
+ * Genuary 2027 Day 9: "Make an instrument" — p5.js + MediaPipe Pose Landmarker
  * Detects full/upper body pose to project a luminous electric guitar across your torso.
- * Fret hand position along the neck selects chords; sweeping your strumming hand across
- * the 6 glowing strings plucks individual chord notes with Web Audio synthesis, vibrating
- * string physics, and spark bursts.
+ * Sweeping your strumming hand across the 6 glowing strings plucks chords with 
+ * Web Audio synthesis, vibrating string physics, and spark bursts.
  * Version: 2026.12.28.08.45.25
  */
 
@@ -44,6 +43,8 @@ const STRUM_STAGGER_MS = 10;            // default: 10 ms between strings per st
 let OVERDRIVE_AMOUNT = 28;              // default: 28 crunchy classic-rock overdrive (0..100, controlled by Distortion knob)
 let ACTIVE_VOICE_KEY = 'heavy_metal';  // default: 'classic_rock'
 const AUTO_SOUND_ON = true;             // default: true attempt to enable sound on load
+const SANDBOX_MODE = true;             // default: false (auto-guards localStorage for sandboxed sites like OpenProcessing)
+const MOBILE_VIEW_FALLBACK = false;     // default: false (force 480x800 when localStorage is blocked/standalone)
 const SHOW_BODY_AURA = false;            // default: true draw subtle glowing torso/arm guides
 const SHOW_CHORD_HUD = false;            // default: true display active chord badge near headstock
 
@@ -124,7 +125,7 @@ let lastMillis = 0;
 // Selectable Guitar Voices (mapped to FluidR3_GM Soundfont banks + Karplus tuning)
 const SOUNDFONT_BASE = 'https://cdn.jsdelivr.net/gh/gleitz/midi-js-soundfonts@gh-pages/FluidR3_GM';
 const LOCAL_SAMPLE_BASE = 'samples'; // drop G5.mp3, Bb5.mp3, C5.mp3, Db5.mp3 here for Option 2
-let AUDIO_ENGINE = 'karplus';        // default: 'karplus' | 'soundfont' | 'samples'
+let AUDIO_ENGINE = SANDBOX_MODE ? 'karplus' : 'karplus'; // default: 'karplus' | 'soundfont' | 'samples' (forced 'karplus' in SANDBOX_MODE)
 
 const GUITAR_VOICES = {
   classic_rock: { label: 'Classic Rock', sf: 'overdriven_guitar', cutoff: 2600, q: 1.2, driveMult: 0.75, dur: 1.75 },
@@ -160,8 +161,17 @@ function setLoadStatus(msg) {
   if (loadStatusEl) loadStatusEl.textContent = msg;
 }
 
+function isMobileViewEnabled() {
+  if (SANDBOX_MODE) return MOBILE_VIEW_FALLBACK;
+  try {
+    return window.localStorage && window.localStorage.getItem('cc_mobile_view') === 'true';
+  } catch {
+    return MOBILE_VIEW_FALLBACK;
+  }
+}
+
 function computeSize() {
-  if (localStorage.getItem('cc_mobile_view') === 'true') {
+  if (isMobileViewEnabled()) {
     return { w: 480, h: 800 };
   }
   const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
@@ -235,10 +245,10 @@ function initAudio() {
 }
 
 function collectNeededNotes() {
-  const set = new Set();
-  for (const ch of SMOKE_RIFF) for (const f of ch.freqs) set.add(freqToNoteName(f));
-  for (const ch of CHORD_BANK) for (const f of ch.freqs) set.add(freqToNoteName(f));
-  return Array.from(set);
+  const noteSet = new Set();
+  for (const ch of SMOKE_RIFF) for (const f of ch.freqs) noteSet.add(freqToNoteName(f));
+  for (const ch of CHORD_BANK) for (const f of ch.freqs) noteSet.add(freqToNoteName(f));
+  return Array.from(noteSet);
 }
 
 async function loadSoundfontBank(sfName) {
@@ -412,6 +422,9 @@ async function enableCamera() {
       videoEl.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0.001;pointer-events:none;';
       document.body.appendChild(videoEl);
     }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      throw new Error('getUserMedia blocked or unavailable in this sandbox');
+    }
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
       audio: false,
@@ -437,6 +450,8 @@ async function enableCamera() {
   } catch (err) {
     console.warn('Camera unavailable, staying in synthetic mode:', err);
     isLive = false;
+    const isBlocked = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError' || /sandbox|blocked/i.test(err.message || ''));
+    setLoadStatus(isBlocked ? 'Cam blocked by sandbox → synthetic' : 'Cam unavailable → synthetic');
   } finally {
     isLoading = false;
     if (camBtn) camBtn.textContent = isLive ? 'Disable Live Cam' : 'Retry Live Cam';
@@ -549,18 +564,34 @@ function createHeaderButtons() {
     else disableCamera();
   });
 
-  const target = header || document.body;
-  target.appendChild(soundBtn);
-  target.appendChild(srcSelect);
-  target.appendChild(voiceSelect);
-  target.appendChild(distWrap);
-  target.appendChild(loadStatusEl);
-  target.appendChild(camBtn);
+  let target = header;
+  if (!target) {
+    target = document.createElement('div');
+    target.style.cssText = 'position:fixed;top:10px;left:10px;right:10px;z-index:999;display:flex;flex-wrap:wrap;gap:6px;align-items:center;pointer-events:auto;';
+    target.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    document.body.appendChild(target);
+  }
+  if (SANDBOX_MODE) {
+    AUDIO_ENGINE = 'karplus';
+    target.appendChild(soundBtn);
+    target.appendChild(voiceSelect);
+    target.appendChild(distWrap);
+    target.appendChild(loadStatusEl);
+    target.appendChild(camBtn);
+    setLoadStatus('Karplus Ready');
+  } else {
+    target.appendChild(soundBtn);
+    target.appendChild(srcSelect);
+    target.appendChild(voiceSelect);
+    target.appendChild(distWrap);
+    target.appendChild(loadStatusEl);
+    target.appendChild(camBtn);
+  }
 
-  // Auto-enable sound on load and preload default Soundfont guitar bank
+  // Auto-enable sound on load and preload default Soundfont bank (unless SANDBOX_MODE forces Karplus)
   if (AUTO_SOUND_ON) {
     initAudio();
-    if (AUDIO_ENGINE === 'soundfont') loadSoundfontBank(GUITAR_VOICES[ACTIVE_VOICE_KEY].sf);
+    if (!SANDBOX_MODE && AUDIO_ENGINE === 'soundfont') loadSoundfontBank(GUITAR_VOICES[ACTIVE_VOICE_KEY].sf);
   }
   const unlock = () => {
     if (!soundMuted) initAudio();
