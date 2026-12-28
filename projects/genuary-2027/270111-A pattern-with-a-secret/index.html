@@ -364,6 +364,10 @@
       };
 
       mediaRecorder.start(250);
+      if (typeof window.__CC_RESET_CYCLE === "function") {
+        window.__CC_RESET_CYCLE();
+      }
+      window.dispatchEvent(new CustomEvent("cc_reset_cycle"));
       recordBtn.classList.add("recording");
       recordBtn.textContent = "Stop Recording";
       recStatusEl.textContent = maxFrames > 0 ? "REC 0/" + maxFrames : "REC...";

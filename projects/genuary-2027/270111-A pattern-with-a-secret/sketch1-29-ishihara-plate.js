@@ -10,7 +10,7 @@
  * motion). Hovering or pressing adds a gentle optical reveal shimmer; clicking
  * the canvas cycles through all 7 palettes.
  *
- * Version: 2026.12.28.15.30.00
+ * Version: 2026.12.28.15.45.00
  */
 
 // --- Top-Level Parameters (with original defaults) ---
@@ -24,7 +24,6 @@ const MIN_CANVAS_DIM = 240; // default: 240
 const PADDING = 0; // default: 40
 const TEXT_PADDING = 20; // default: 20 (inner margin for text layout inside dot field)
 const INVERT_BG = false; // default: false
-const MAX_FRAMES = 900; // default: 900 (0 = unlimited)
 const SAVE_FRAMES = false; // default: false
 const RECORD_VIDEO = false; // default: false
 const ANIMATION_SPEED = 30; // default: 30
@@ -54,6 +53,11 @@ const REVEAL_EASE_SEC = 0.45; // default: 0.45 (seconds to cross-fade between co
 const REVEAL_FG_EXPAND = 0.16; // default: 0.16 (fraction to enlarge letter dots during B&W reveal so strokes look solid; 0.16 = +16%)
 const CHAOS_MIN_FREQ = 0.25; // default: 0.65 (lowest per-dot oscillation rate multiplier; controls speed of the slowest roaming dots)
 const CHAOS_MAX_FREQ = 0.55; // default: 1.85 (highest per-dot oscillation rate multiplier; widens spread between fast and slow dots for chaos)
+const CYCLE_FRAMES = Math.max(
+  1,
+  Math.round((ANIMATE_DURATION_SEC + REST_DURATION_SEC + REVEAL_DURATION_SEC) * ANIMATION_SPEED)
+); // computed seamless loop length (frames)
+const MAX_FRAMES = CYCLE_FRAMES; // default: 900 (locked to 1 exact seamless cycle; set 0 for unlimited)
 const GRID_DIVISIONS = 8; // default: 8
 const SPATIAL_CELL_SIZE = 7; // default: 7
 const TWO_PI_VAL = 6.2831853; // default: 2 * PI
@@ -105,6 +109,7 @@ let innerH = 720;
 let originX = PADDING;
 let originY = PADDING;
 let revealMix = 0;
+let cycleStartFrame = 1;
 let mediaRecorder = null;
 let recordedChunks = [];
 
@@ -316,6 +321,9 @@ function setup() {
   frameRate(ANIMATION_SPEED);
   randomSeed(SEED);
   window.__CC_MAX_FRAMES = MAX_FRAMES;
+  window.__CC_RESET_CYCLE = () => {
+    cycleStartFrame = frameCount;
+  };
 
   buildMask();
   packDots();
@@ -344,7 +352,8 @@ function draw() {
   const cycleFrames = animFrames + restFrames + revealFrames;
   const chaosEaseFrames = Math.max(1, Math.min(CHAOS_EASE_SEC * ANIMATION_SPEED, animFrames * 0.5));
   const revealEaseFrames = Math.max(1, Math.min(REVEAL_EASE_SEC * ANIMATION_SPEED, revealFrames * 0.5 || 1));
-  const cyclePos = frameCount % cycleFrames;
+  const elapsedFrames = Math.max(0, frameCount - cycleStartFrame);
+  const cyclePos = elapsedFrames % CYCLE_FRAMES;
 
   let chaosFactor = 0;
   let targetReveal = 0;
@@ -374,7 +383,8 @@ function draw() {
     lerp(bgCol[2], bwBg, revealMix)
   );
 
-  const t = frameCount * CHAOS_SPEED;
+  // Use cyclePos so every loop replays the exact same trajectory seamlessly
+  const t = cyclePos * CHAOS_SPEED;
   const halfW = innerW * 0.5;
   const halfH = innerH * 0.5;
   noStroke();
