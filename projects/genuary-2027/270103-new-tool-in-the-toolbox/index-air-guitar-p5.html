@@ -139,6 +139,7 @@
         return;
       }
       if (typeof window.__ccInitAirGuitarAudio === 'function') window.__ccInitAirGuitarAudio();
+      if (typeof window.__ccResetRiff === 'function') window.__ccResetRiff();
       const videoStream = canvas.captureStream(30);
       let stream = videoStream;
       if (window.__ccAudioDest && window.__ccAudioDest.stream) {

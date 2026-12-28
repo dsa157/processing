@@ -28,17 +28,24 @@ const POSE_SMOOTH = 0.45;               // default: 0.45 EMA smoothing on pose l
 const LEFT_HANDED = false;              // default: false (false = right hand strums, left hand frets)
 const GUITAR_SCALE = 1.05;              // default: 1.05 guitar scale relative to shoulder width
 const STRUM_MIN_SPEED = 5.5;            // default: 5.5 px/pose-update min vertical strum speed
+const DOWNSTROKE_ONLY = false;          // default: false (false = both downstrokes & upstrokes play)
+const WAVE_MIN_DX = 8;                  // default: 8 px horizontal movement to count a wave swing
+const WAVE_REVERSALS = 3;               // default: 3 left/right flips while hand is raised = reset riff
+const WAVE_WINDOW_MS = 1200;            // default: 1200 ms time window for wave reversals
 const STRUM_COOLDOWN_MS = 110;          // default: 110 ms min time between re-plucks of same string
 const RIFF_MODE = true;                 // default: true (plays "Smoke on the Water" riff step-by-step on each strum)
 const RIFF_STRUM_GAP_MS = 180;          // default: 180 ms gap or direction reversal advances to next riff chord
 const STRING_VIB_DECAY = 0.9;           // default: 0.9 per-frame vibration decay
-const SPARK_COUNT_PER_PLUCK = 10;       // default: 10 sparks spawned per plucked string
+const SPARK_COUNT_PER_PLUCK = 1000;       // default: 10 sparks spawned per plucked string
 const MASTER_VOLUME = 0.36;             // default: 0.36 Web Audio master output gain (0..1)
+const DELAY_TIME = 0.08;                // default: 0.08 s slapback echo time (was 0.14; 0 = off)
+const DELAY_GAIN = 0.10;                // default: 0.10 slapback echo wet level (was 0.18; 0 = dry)
+const STRUM_STAGGER_MS = 10;            // default: 10 ms between strings per strum (was 16)
 let OVERDRIVE_AMOUNT = 28;              // default: 28 crunchy classic-rock overdrive (0..100, controlled by Distortion knob)
-let ACTIVE_VOICE_KEY = 'classic_rock';  // default: 'classic_rock'
+let ACTIVE_VOICE_KEY = 'heavy_metal';  // default: 'classic_rock'
 const AUTO_SOUND_ON = true;             // default: true attempt to enable sound on load
-const SHOW_BODY_AURA = true;            // default: true draw subtle glowing torso/arm guides
-const SHOW_CHORD_HUD = true;            // default: true display active chord badge near headstock
+const SHOW_BODY_AURA = false;            // default: true draw subtle glowing torso/arm guides
+const SHOW_CHORD_HUD = false;            // default: true display active chord badge near headstock
 
 // 7 Hex Color Palettes (5 Adobe Kuler-inspired, 1 Grayscale, 1 Pure B&W)
 const PALETTES = [
@@ -55,9 +62,9 @@ let PALETTE_INDEX = 0;                  // default: 0
 // "Smoke on the Water" (Deep Purple) iconic G-minor fourths / power-chord voicings
 // Fret positions: 0 (G), 3 (Bb), 5 (C), 6 (Db)
 const SMOKE_CHORDS = {
-  G:  { name: 'G5',  fret: 0, freqs: [98.00, 146.83, 196.00, 261.63, 293.66, 392.00] },
+  G: { name: 'G5', fret: 0, freqs: [98.00, 146.83, 196.00, 261.63, 293.66, 392.00] },
   Bb: { name: 'Bb5', fret: 3, freqs: [116.54, 174.61, 233.08, 311.13, 349.23, 466.16] },
-  C:  { name: 'C5',  fret: 5, freqs: [130.81, 196.00, 261.63, 349.23, 392.00, 523.25] },
+  C: { name: 'C5', fret: 5, freqs: [130.81, 196.00, 261.63, 349.23, 392.00, 523.25] },
   Db: { name: 'Db5', fret: 6, freqs: [138.59, 207.65, 277.18, 369.99, 415.30, 554.37] },
 };
 // Iconic 12-chord riff sequence: 0-3-5, 0-3-6-5, 0-3-5-3-0
@@ -95,27 +102,63 @@ let activeChordIdx = 0;
 let riffStep = 0;
 let lastStrumEventMs = -1000;
 let lastStrumDir = 0;
+let resetFlashMs = -2000;
+let wavePrevX = null;
+let wavePrevDir = 0;
+let waveFlips = [];
+
+function resetRiff() {
+  riffStep = 0;
+  lastStrumEventMs = -1000;
+  lastStrumDir = 0;
+  waveFlips = [];
+  resetFlashMs = performance.now();
+}
+window.__ccResetRiff = resetRiff;
 let stringStates = Array.from({ length: 6 }, () => ({ amp: 0, phase: 0, lastPluckMs: -1000, flash: 0 }));
 let prevStrumLocal = null;
+let prevStrumScreenY = null;
 let sparks = [];
 let lastMillis = 0;
 
-// Selectable Guitar Voices
+// Selectable Guitar Voices (mapped to FluidR3_GM Soundfont banks + Karplus tuning)
+const SOUNDFONT_BASE = 'https://cdn.jsdelivr.net/gh/gleitz/midi-js-soundfonts@gh-pages/FluidR3_GM';
+const LOCAL_SAMPLE_BASE = 'samples'; // drop G5.mp3, Bb5.mp3, C5.mp3, Db5.mp3 here for Option 2
+let AUDIO_ENGINE = 'karplus';        // default: 'karplus' | 'soundfont' | 'samples'
+
 const GUITAR_VOICES = {
-  classic_rock: { label: 'Classic Rock', osc1: 'sawtooth', osc2: 'triangle', detune: 1.0025, cutoff: 2600, q: 1.2, driveMult: 1.0,  dur: 1.75, subMix: 0.0 },
-  heavy_metal:  { label: 'Heavy Metal',  osc1: 'sawtooth', osc2: 'square',   detune: 1.004,  cutoff: 3800, q: 2.2, driveMult: 2.2,  dur: 1.95, subMix: 0.28 },
-  clean_strat:  { label: 'Clean Strat',  osc1: 'triangle', osc2: 'sine',     detune: 1.001,  cutoff: 4200, q: 0.9, driveMult: 0.15, dur: 1.65, subMix: 0.0 },
-  acoustic:     { label: 'Acoustic',     osc1: 'triangle', osc2: 'triangle', detune: 2.0,    cutoff: 1900, q: 0.7, driveMult: 0.05, dur: 1.45, subMix: 0.0 },
-  fuzz_synth:   { label: 'Fuzz Synth',   osc1: 'square',   osc2: 'sawtooth', detune: 1.995,  cutoff: 2200, q: 3.4, driveMult: 2.6,  dur: 1.85, subMix: 0.2 },
+  classic_rock: { label: 'Classic Rock', sf: 'overdriven_guitar', cutoff: 2600, q: 1.2, driveMult: 0.75, dur: 1.75 },
+  heavy_metal: { label: 'Heavy Metal', sf: 'distortion_guitar', cutoff: 3800, q: 2.2, driveMult: 1.35, dur: 1.95 },
+  clean_strat: { label: 'Clean Strat', sf: 'electric_guitar_clean', cutoff: 4200, q: 0.9, driveMult: 0.12, dur: 1.65 },
+  acoustic: { label: 'Acoustic', sf: 'acoustic_guitar_steel', cutoff: 2100, q: 0.7, driveMult: 0.04, dur: 1.55 },
+  fuzz_synth: { label: 'Fuzz Synth', sf: 'electric_guitar_muted', cutoff: 2400, q: 3.2, driveMult: 1.85, dur: 1.85 },
 };
 
-// Web Audio Electric Guitar Synthesizer
+const NOTE_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+function freqToNoteName(freq) {
+  const midi = Math.round(69 + 12 * Math.log2(freq / 440));
+  const name = NOTE_NAMES[((midi % 12) + 12) % 12];
+  const oct = Math.floor(midi / 12) - 1;
+  return `${name}${oct}`;
+}
+
+// Web Audio Electric Guitar Synthesizer + Sample Caches
 let audioCtx = null;
 let masterGain = null;
 let toneFilter = null;
 let driveNode = null;
 let audioUnlocked = false;
 let soundMuted = false;
+let loadStatusEl = null;
+const sfCache = {};          // sfBank -> { noteName: AudioBuffer }
+const sfLoading = {};        // sfBank -> Promise
+const localChordCache = {};  // chordName -> AudioBuffer
+let localSamplesChecked = false;
+let localSamplesLoadedCount = 0;
+
+function setLoadStatus(msg) {
+  if (loadStatusEl) loadStatusEl.textContent = msg;
+}
 
 function computeSize() {
   if (localStorage.getItem('cc_mobile_view') === 'true') {
@@ -167,9 +210,9 @@ function initAudio() {
 
     // Subtle slapback delay for stage ambience
     const delay = audioCtx.createDelay(0.5);
-    delay.delayTime.value = 0.14;
+    delay.delayTime.value = DELAY_TIME;
     const delayGain = audioCtx.createGain();
-    delayGain.gain.value = 0.18;
+    delayGain.gain.value = DELAY_GAIN;
 
     driveNode.connect(toneFilter);
     toneFilter.connect(masterGain);
@@ -184,17 +227,88 @@ function initAudio() {
     window.__ccAudioDest = recDest;
   }
   if (audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
+    audioCtx.resume().catch(() => { });
   }
   audioUnlocked = true;
   if (soundBtn) soundBtn.textContent = soundMuted ? 'Sound: OFF' : 'Sound: ON';
   return true;
 }
 
-function pluckStringAudio(freq, velocityNorm) {
-  if (soundMuted || !audioUnlocked || !audioCtx) return;
-  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-  if (audioCtx.state !== 'running') return;
+function collectNeededNotes() {
+  const set = new Set();
+  for (const ch of SMOKE_RIFF) for (const f of ch.freqs) set.add(freqToNoteName(f));
+  for (const ch of CHORD_BANK) for (const f of ch.freqs) set.add(freqToNoteName(f));
+  return Array.from(set);
+}
+
+async function loadSoundfontBank(sfName) {
+  if (!audioCtx) return;
+  if (sfCache[sfName] && Object.keys(sfCache[sfName]).length > 0) {
+    setLoadStatus(`SF Ready (${sfName.replace(/_/g, ' ')})`);
+    return;
+  }
+  if (sfLoading[sfName]) return sfLoading[sfName];
+
+  const notes = collectNeededNotes();
+  sfCache[sfName] = {};
+  let loaded = 0;
+  let failed = 0;
+  setLoadStatus(`Loading ${sfName.replace(/_/g, ' ')} (0/${notes.length})...`);
+
+  sfLoading[sfName] = Promise.all(
+    notes.map(async (note) => {
+      try {
+        const res = await fetch(`${SOUNDFONT_BASE}/${sfName}-mp3/${note}.mp3`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const arr = await res.arrayBuffer();
+        sfCache[sfName][note] = await audioCtx.decodeAudioData(arr);
+        loaded++;
+      } catch {
+        failed++;
+      }
+      if (AUDIO_ENGINE === 'soundfont' && (GUITAR_VOICES[ACTIVE_VOICE_KEY]?.sf === sfName)) {
+        setLoadStatus(`Loading ${sfName.replace(/_/g, ' ')} (${loaded + failed}/${notes.length})...`);
+      }
+    })
+  ).then(() => {
+    delete sfLoading[sfName];
+    if (AUDIO_ENGINE === 'soundfont' && (GUITAR_VOICES[ACTIVE_VOICE_KEY]?.sf === sfName)) {
+      setLoadStatus(loaded > 0 ? `SF Ready (${loaded}/${notes.length})` : 'SF Offline → Karplus');
+    }
+  });
+  return sfLoading[sfName];
+}
+
+async function loadLocalChordSamples() {
+  if (!audioCtx || localSamplesChecked) {
+    if (AUDIO_ENGINE === 'samples') {
+      setLoadStatus(localSamplesLoadedCount > 0 ? `Samples Ready (${localSamplesLoadedCount})` : 'No local samples → Karplus');
+    }
+    return;
+  }
+  localSamplesChecked = true;
+  const chordNames = Object.keys(SMOKE_CHORDS).map((k) => SMOKE_CHORDS[k].name);
+  setLoadStatus(`Loading local samples (0/${chordNames.length})...`);
+  let done = 0;
+  await Promise.all(
+    chordNames.map(async (name) => {
+      try {
+        const res = await fetch(`${LOCAL_SAMPLE_BASE}/${name}.mp3`);
+        if (!res.ok) throw new Error('missing');
+        const arr = await res.arrayBuffer();
+        localChordCache[name] = await audioCtx.decodeAudioData(arr);
+        localSamplesLoadedCount++;
+      } catch { }
+      done++;
+      if (AUDIO_ENGINE === 'samples') setLoadStatus(`Loading local samples (${done}/${chordNames.length})...`);
+    })
+  );
+  if (AUDIO_ENGINE === 'samples') {
+    setLoadStatus(localSamplesLoadedCount > 0 ? `Samples Ready (${localSamplesLoadedCount})` : 'No local samples → Karplus');
+  }
+}
+
+function playKarplusString(freq, velocityNorm) {
   const voice = GUITAR_VOICES[ACTIVE_VOICE_KEY] || GUITAR_VOICES.classic_rock;
   const now = audioCtx.currentTime;
   const dur = voice.dur;
@@ -203,12 +317,10 @@ function pluckStringAudio(freq, velocityNorm) {
   const totalSamples = Math.floor(sampleRate * dur);
   const period = Math.max(2, Math.round(sampleRate / freq));
 
-  // Karplus-Strong physical plucked-string synthesis (sounds far more like a real guitar than flat oscillators)
   const buf = audioCtx.createBuffer(1, totalSamples, sampleRate);
   const out = buf.getChannelData(0);
   const ring = new Float32Array(period);
 
-  // Pick excitation burst (brighter for rock/metal, warmer for acoustic/clean)
   const brightness = ACTIVE_VOICE_KEY === 'acoustic' ? 0.55 : (ACTIVE_VOICE_KEY === 'clean_strat' ? 0.72 : 0.92);
   let prevNoise = 0;
   for (let i = 0; i < period; i++) {
@@ -217,7 +329,6 @@ function pluckStringAudio(freq, velocityNorm) {
     ring[i] = prevNoise * vel;
   }
 
-  // Frequency-dependent damping (higher strings decay slightly faster, classic guitar physics)
   const damp = ACTIVE_VOICE_KEY === 'acoustic' ? 0.992 : (ACTIVE_VOICE_KEY === 'heavy_metal' ? 0.9965 : 0.995);
   let idx = 0;
   for (let n = 0; n < totalSamples; n++) {
@@ -241,6 +352,48 @@ function pluckStringAudio(freq, velocityNorm) {
   src.connect(env);
   env.connect(driveNode);
   src.start(now);
+}
+
+function pluckStringAudio(freq, velocityNorm) {
+  if (soundMuted || !audioUnlocked || !audioCtx) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => { });
+  if (audioCtx.state !== 'running') return;
+
+  // Option 1: Real CDN Soundfont sample
+  if (AUDIO_ENGINE === 'soundfont') {
+    const voice = GUITAR_VOICES[ACTIVE_VOICE_KEY] || GUITAR_VOICES.classic_rock;
+    const bank = sfCache[voice.sf];
+    const note = freqToNoteName(freq);
+    const buf = bank && bank[note];
+    if (buf) {
+      const now = audioCtx.currentTime;
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(constrain(velocityNorm, 0.3, 1.0) * 0.95, now);
+      src.connect(g);
+      g.connect(driveNode);
+      src.start(now);
+      return;
+    }
+  }
+  // Option 3 (or automatic fallback while loading / offline): Karplus-Strong physical model
+  playKarplusString(freq, velocityNorm);
+}
+
+function triggerChordSample(chordName, velocityNorm) {
+  if (soundMuted || !audioUnlocked || !audioCtx || AUDIO_ENGINE !== 'samples') return false;
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => { });
+  const buf = localChordCache[chordName];
+  if (!buf) return false;
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  const g = audioCtx.createGain();
+  g.gain.value = constrain(velocityNorm, 0.35, 1.0) * 1.1;
+  src.connect(g);
+  g.connect(driveNode);
+  src.start(audioCtx.currentTime);
+  return true;
 }
 
 async function enableCamera() {
@@ -320,6 +473,34 @@ function createHeaderButtons() {
     }
   });
 
+  // Audio Source dropdown (1: Soundfont default, 2: Local Samples, 3: Karplus Synth)
+  const srcSelect = document.createElement('select');
+  srcSelect.title = 'Audio Engine';
+  srcSelect.style.cssText = 'padding:4px 6px;font:12px/1.2 monospace;background:#1e1e1e;color:#f0ebe1;border:1px solid rgba(255,255,255,0.28);cursor:pointer;';
+  [
+    ['soundfont', 'Soundfont (Real)'],
+    ['samples', 'Local Samples'],
+    ['karplus', 'Karplus Synth'],
+  ].forEach(([val, lbl]) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = lbl;
+    if (val === AUDIO_ENGINE) opt.selected = true;
+    srcSelect.appendChild(opt);
+  });
+  srcSelect.addEventListener('change', (ev) => {
+    ev.stopPropagation();
+    AUDIO_ENGINE = srcSelect.value;
+    if (AUDIO_ENGINE === 'soundfont') loadSoundfontBank(GUITAR_VOICES[ACTIVE_VOICE_KEY].sf);
+    else if (AUDIO_ENGINE === 'samples') loadLocalChordSamples();
+    else setLoadStatus('Karplus Ready');
+  });
+
+  // Sound loading indicator pill
+  loadStatusEl = document.createElement('span');
+  loadStatusEl.style.cssText = 'padding:4px 8px;font:11px/1.2 monospace;background:rgba(18,22,28,0.85);color:#9be7c4;border:1px solid rgba(255,255,255,0.18);white-space:nowrap;';
+  loadStatusEl.textContent = AUDIO_ENGINE === 'karplus' ? 'Karplus Ready' : 'Sounds: Ready';
+
   // Guitar Voice dropdown
   const voiceSelect = document.createElement('select');
   voiceSelect.title = 'Guitar Voice';
@@ -335,6 +516,7 @@ function createHeaderButtons() {
     ev.stopPropagation();
     ACTIVE_VOICE_KEY = voiceSelect.value;
     applyVoiceAndDrive();
+    if (AUDIO_ENGINE === 'soundfont') loadSoundfontBank(GUITAR_VOICES[ACTIVE_VOICE_KEY].sf);
   });
 
   // Distortion knob (range slider + live readout)
@@ -369,12 +551,17 @@ function createHeaderButtons() {
 
   const target = header || document.body;
   target.appendChild(soundBtn);
+  target.appendChild(srcSelect);
   target.appendChild(voiceSelect);
   target.appendChild(distWrap);
+  target.appendChild(loadStatusEl);
   target.appendChild(camBtn);
 
-  // Auto-enable sound on load, plus silent resume on first interaction if browser suspends AudioContext
-  if (AUTO_SOUND_ON) initAudio();
+  // Auto-enable sound on load and preload default Soundfont guitar bank
+  if (AUTO_SOUND_ON) {
+    initAudio();
+    if (AUDIO_ENGINE === 'soundfont') loadSoundfontBank(GUITAR_VOICES[ACTIVE_VOICE_KEY].sf);
+  }
   const unlock = () => {
     if (!soundMuted) initAudio();
   };
@@ -464,12 +651,12 @@ function drawGlowPath(pts, col, weight, alpha, closePath = false) {
 // Iconic Fender Stratocaster offset double-cutaway silhouette (+X = neck, -Y = upper horn)
 function getGuitarBodyContour(s) {
   return [
-    [-86 * s, -4 * s],  [-84 * s, -28 * s], [-72 * s, -48 * s], [-48 * s, -58 * s],
-    [-22 * s, -54 * s], [0 * s, -40 * s],   [18 * s, -42 * s],  [40 * s, -56 * s],
-    [66 * s, -52 * s],  [78 * s, -42 * s],  [74 * s, -30 * s],  [56 * s, -28 * s],
-    [46 * s, -18 * s],  [46 * s, 16 * s],   [56 * s, 26 * s],   [68 * s, 32 * s],
-    [64 * s, 44 * s],   [48 * s, 50 * s],   [26 * s, 42 * s],   [6 * s, 38 * s],
-    [-16 * s, 56 * s],  [-46 * s, 62 * s],  [-70 * s, 50 * s],  [-84 * s, 26 * s],
+    [-86 * s, -4 * s], [-84 * s, -28 * s], [-72 * s, -48 * s], [-48 * s, -58 * s],
+    [-22 * s, -54 * s], [0 * s, -40 * s], [18 * s, -42 * s], [40 * s, -56 * s],
+    [66 * s, -52 * s], [78 * s, -42 * s], [74 * s, -30 * s], [56 * s, -28 * s],
+    [46 * s, -18 * s], [46 * s, 16 * s], [56 * s, 26 * s], [68 * s, 32 * s],
+    [64 * s, 44 * s], [48 * s, 50 * s], [26 * s, 42 * s], [6 * s, 38 * s],
+    [-16 * s, 56 * s], [-46 * s, 62 * s], [-70 * s, 50 * s], [-84 * s, 26 * s],
   ];
 }
 
@@ -614,6 +801,31 @@ function draw() {
   const hipMid = { x: (lHip.x + rHip.x) * 0.5, y: (lHip.y + rHip.y) * 0.5 };
   const shoulderSpan = Math.max(70, Math.hypot(rShoulder.x - lShoulder.x, rShoulder.y - lShoulder.y));
 
+  // Right hand raised above shoulder and waved left-right resets the riff to step 1
+  if (usingLive) {
+    if (rWrist.y < rShoulder.y) {
+      if (wavePrevX !== null && window.__ccPoseUpdated) {
+        const dx = rWrist.x - wavePrevX;
+        if (Math.abs(dx) >= WAVE_MIN_DX) {
+          const dir = Math.sign(dx);
+          if (wavePrevDir !== 0 && dir !== wavePrevDir) {
+            waveFlips.push(nowMs);
+            waveFlips = waveFlips.filter((ts) => nowMs - ts <= WAVE_WINDOW_MS);
+            if (waveFlips.length >= WAVE_REVERSALS && nowMs - resetFlashMs > 1200) {
+              resetRiff();
+            }
+          }
+          wavePrevDir = dir;
+        }
+      }
+      if (window.__ccPoseUpdated) wavePrevX = rWrist.x;
+    } else {
+      wavePrevX = null;
+      wavePrevDir = 0;
+      waveFlips = [];
+    }
+  }
+
   // Right-handed player on mirrored selfie video:
   // physical left hand (viewer LEFT) holds & frets the neck; physical right hand (viewer RIGHT) strums.
   const strumHand = LEFT_HANDED ? lHand : rHand;
@@ -679,7 +891,9 @@ function draw() {
       const vy = strumLocal.y - prevStrumLocal.y;
       const absVy = Math.abs(vy);
       const crossedCenter = (prevStrumLocal.y <= 0 && strumLocal.y >= 0) || (prevStrumLocal.y >= 0 && strumLocal.y <= 0);
-      const isStrum = absVy >= STRUM_MIN_SPEED && absVy > Math.abs(vx) * 0.55;
+      const isDownstroke = prevStrumScreenY === null || strumHand.y > prevStrumScreenY;
+      const dirOk = !DOWNSTROKE_ONLY || isDownstroke;
+      const isStrum = dirOk && absVy >= STRUM_MIN_SPEED && absVy > Math.abs(vx) * 0.55;
       if (inStrumZone && crossedCenter && isStrum && nowMs - lastStrumEventMs > RIFF_STRUM_GAP_MS) {
         const dir = Math.sign(vy) || 1;
         if (RIFF_MODE && lastStrumEventMs > 0) {
@@ -689,6 +903,7 @@ function draw() {
         lastStrumEventMs = nowMs;
         lastStrumDir = dir;
         const velNorm = constrain(absVy / 22, 0.38, 1.0);
+        const playedLocalChord = triggerChordSample(activeChord.name, velNorm);
         // Stagger 6 string plucks (16 ms apart) across the chord like a real guitar pick sweep
         for (let step = 0; step < 6; step++) {
           const i = dir > 0 ? step : 5 - step;
@@ -696,16 +911,20 @@ function draw() {
           st.lastPluckMs = nowMs;
           st.amp = Math.min(14 * gScale, 6 * gScale + absVy * 0.42);
           st.flash = 1.0;
-          const freq = activeChord.freqs[i];
-          setTimeout(() => pluckStringAudio(freq, velNorm), step * 16);
+          if (!playedLocalChord) {
+            const freq = activeChord.freqs[i];
+            setTimeout(() => pluckStringAudio(freq, velNorm), step * STRUM_STAGGER_MS);
+          }
           const hitW = localToWorld(strumLocal.x, stringYs[i]);
           spawnSparks(hitW.x, hitW.y, i % 2 === 0 ? pal[2] : pal[3]);
         }
       }
     }
     prevStrumLocal = strumLocal;
+    prevStrumScreenY = strumHand.y;
   } else if (!usingLive) {
     prevStrumLocal = strumLocal;
+    prevStrumScreenY = strumHand.y;
   }
 
   // === Render Glowing Air Guitar & Effects ===
@@ -871,8 +1090,25 @@ function draw() {
     textAlign(CENTER, CENTER);
     textSize(14);
     textStyle(BOLD);
-    const label = RIFF_MODE ? `${activeChord.name} (${riffStep + 1}/12)` : activeChord.name;
+    const isFlashing = performance.now() - resetFlashMs < 700;
+    const label = isFlashing ? 'RESET 1/12' : (RIFF_MODE ? `${activeChord.name} (${riffStep + 1}/12)` : activeChord.name);
     text(label, hx, hy + 1);
+    textStyle(NORMAL);
+  }
+
+  // Centered fading on-screen reset indicator
+  const resetElapsed = performance.now() - resetFlashMs;
+  if (resetElapsed >= 0 && resetElapsed < 1100) {
+    const fade = 1 - resetElapsed / 1100;
+    noStroke();
+    fill(14, 16, 22, 200 * fade);
+    rectMode(CENTER);
+    rect(width * 0.5, height * 0.16, 190, 40, 8);
+    fill(red(accentCol), green(accentCol), blue(accentCol), 255 * fade);
+    textAlign(CENTER, CENTER);
+    textSize(16);
+    textStyle(BOLD);
+    text('RIFF RESET  1/12', width * 0.5, height * 0.16 + 1);
     textStyle(NORMAL);
   }
 
