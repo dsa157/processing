@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genuary 2029 - Day 11: A Pattern with a Hidden Secret</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.2/p5.min.js"></script>
+  <style>
+    :root {
+      --bg: #111317;
+      --surface: #1a1e24;
+      --border: #2c323c;
+      --text: #e6e8ec;
+      --muted: #8b93a1;
+      --accent: #4c8bf5;
+      --danger: #e05252;
+      --ok: #3ea86b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    header, footer {
+      width: 100%;
+      background: var(--surface);
+      border-color: var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+    }
+    header { border-bottom: 1px solid var(--border); }
+    footer { border-top: 1px solid var(--border); margin-top: auto; }
+    .group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    select, button {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    select { min-width: 280px; max-width: 100%; }
+    button:hover { border-color: var(--accent); }
+    button.danger { border-color: var(--danger); color: #ff9c9c; }
+    button.danger.active { background: var(--danger); color: #fff; }
+    button.recording { background: var(--danger); border-color: var(--danger); color: #fff; }
+    label.toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 12px;
+      overflow: auto;
+    }
+    body.mobile-mode main {
+      padding: 0;
+    }
+    canvas {
+      display: block;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    body.mobile-mode canvas {
+      box-shadow: none;
+    }
+    .status {
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+    .hint {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    #ffmpegBox {
+      display: none;
+      width: 100%;
+      background: #101216;
+      border-top: 1px solid var(--border);
+      padding: 8px 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #a8d1ff;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    #ffmpegBox.show { display: flex; }
+    #ffmpegCmd { overflow-x: auto; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="group">
+      <strong>Genuary 2029 · Day 11</strong>
+      <select id="sketchSelect" aria-label="Select sketch"></select>
+    </div>
+    <div class="group">
+      <button id="markBtn" class="danger" type="button">Mark for Deletion</button>
+      <button id="markNextBtn" class="danger" type="button">Mark &amp; Next</button>
+      <span class="hint">Click canvas to cycle palette</span>
+    </div>
+  </header>
+
+  <main id="canvasHost"></main>
+
+  <div id="ffmpegBox">
+    <span id="ffmpegCmd"></span>
+    <button id="copyFfmpegBtn" type="button">Copy ffmpeg Command</button>
+  </div>
+
+  <footer>
+    <div class="group">
+      <label class="toggle">
+        <input id="mobileToggle" type="checkbox" />
+        Mobile View (480×800)
+      </label>
+      <span id="serverIp" class="status"></span>
+    </div>
+    <div class="group">
+      <button id="recordBtn" type="button">Start Recording</button>
+      <button id="mp4Btn" type="button">Convert to MP4</button>
+      <span id="recStatus" class="status"></span>
+    </div>
+    <div class="group">
+      <button id="copyRmBtn" type="button">Copy rm (0)</button>
+      <button id="clearMarksBtn" type="button">Clear Marks</button>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+    const FALLBACK_LAN_IP = "192.168.1.1";
+    const MOBILE_KEY = "cc_mobile_view";
+    const MARKS_KEY = "cc_marked_deletions_270111";
+
+    const SKETCHES = [
+      { id: "1-1", title: "Autostereogram Reef", file: "sketch1-1-autostereogram-reef.js" },
+      { id: "1-2", title: "Moiré Cipher Grating", file: "sketch1-2-moire-cipher-grating.js" },
+      { id: "1-3", title: "Chladni Acoustic Seal", file: "sketch1-3-chladni-acoustic-seal.js" },
+      { id: "1-4", title: "Polarized Anaglyph Tapestry", file: "sketch1-4-polarized-anaglyph-tapestry.js" },
+      { id: "1-5", title: "Fresnel Diffraction Lattice", file: "sketch1-5-fresnel-diffraction-lattice.js" },
+      { id: "1-6", title: "Single-Path Micro-Silhouette", file: "sketch1-6-single-path-micro-silhouette.js" },
+      { id: "1-7", title: "Horizontal Scanline Braille", file: "sketch1-7-horizontal-scanline-braille.js" },
+      { id: "1-8", title: "Girih Decagonal Steganography", file: "sketch1-8-girih-decagonal-steganography.js" },
+      { id: "1-9", title: "Hilbert Parity Map", file: "sketch1-9-hilbert-parity-map.js" },
+      { id: "1-10", title: "Non-Overlapping Truchet Contour", file: "sketch1-10-non-overlapping-truchet-contour.js" },
+      { id: "1-11", title: "Intaglio Cross-Hatch Watermark", file: "sketch1-11-intaglio-cross-hatch-watermark.js" },
+      { id: "1-12", title: "Risograph Ghost Plate", file: "sketch1-12-risograph-ghost-plate.js" },
+      { id: "1-13", title: "Guilloché Banknote Cipher", file: "sketch1-13-guilloche-banknote-cipher.js" },
+      { id: "1-14", title: "Cyanotype Sun-Shadow Palimpsest", file: "sketch1-14-cyanotype-sun-shadow-palimpsest.js" },
+      { id: "1-15", title: "Mezzotint Erasure Field", file: "sketch1-15-mezzotint-erasure-field.js" },
+      { id: "1-16", title: "WFC Architectural Blueprint", file: "sketch1-16-wfc-architectural-blueprint.js" },
+      { id: "1-17", title: "MST Constellation Cipher", file: "sketch1-17-mst-constellation-cipher.js" },
+      { id: "1-18", title: "Sashiko Parity Stitch", file: "sketch1-18-sashiko-parity-stitch.js" },
+      { id: "1-19", title: "Markov Signal Flag Quilt", file: "sketch1-19-markov-signal-flag-quilt.js" },
+      { id: "1-20", title: "Nonogram Crossword Loom", file: "sketch1-20-nonogram-crossword-loom.js" },
+      { id: "1-21", title: "Rigid-Body Packing Void", file: "sketch1-21-rigid-body-packing-void.js" },
+      { id: "1-22", title: "Spring-Mass Curtain Reveal", file: "sketch1-22-spring-mass-curtain-reveal.js" },
+      { id: "1-23", title: "Pendulum Harmonograph Watermark", file: "sketch1-23-pendulum-harmonograph-watermark.js" },
+      { id: "1-24", title: "Gray-Scott Camouflage Mask", file: "sketch1-24-gray-scott-camouflage-mask.js" },
+      { id: "1-25", title: "Coulomb Dipole Field Lines", file: "sketch1-25-coulomb-dipole-field-lines.js" },
+      { id: "1-26", title: "Anamorphic Floor Carpet", file: "sketch1-26-anamorphic-floor-carpet.js" },
+      { id: "1-27", title: "Slit-Scan Persistence Ribbon", file: "sketch1-27-slit-scan-persistence-ribbon.js" },
+      { id: "1-28", title: "Lenticular Dual-Image Louver", file: "sketch1-28-lenticular-dual-image-louver.js" },
+      { id: "1-29", title: "Ishihara Plate (Are You Color Blind?)", file: "sketch1-29-ishihara-plate.js" }
+    ];
+
+    const selectEl = document.getElementById("sketchSelect");
+    const markBtn = document.getElementById("markBtn");
+    const markNextBtn = document.getElementById("markNextBtn");
+    const copyRmBtn = document.getElementById("copyRmBtn");
+    const clearMarksBtn = document.getElementById("clearMarksBtn");
+    const mobileToggle = document.getElementById("mobileToggle");
+    const serverIpEl = document.getElementById("serverIp");
+    const recordBtn = document.getElementById("recordBtn");
+    const mp4Btn = document.getElementById("mp4Btn");
+    const recStatusEl = document.getElementById("recStatus");
+    const ffmpegBox = document.getElementById("ffmpegBox");
+    const ffmpegCmdEl = document.getElementById("ffmpegCmd");
+    const copyFfmpegBtn = document.getElementById("copyFfmpegBtn");
+
+    let availableSketches = [];
+    let currentFile = "";
+    let markedSet = new Set();
+
+    function loadMarks() {
+      try {
+        const raw = localStorage.getItem(MARKS_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        markedSet = new Set(Array.isArray(arr) ? arr : []);
+      } catch (err) {
+        markedSet = new Set();
+      }
+    }
+
+    function saveMarks() {
+      try {
+        localStorage.setItem(MARKS_KEY, JSON.stringify(Array.from(markedSet)));
+      } catch (err) {}
+    }
+
+    function updateServerIp() {
+      const host = window.location.hostname;
+      const port = window.location.port || "8000";
+      const isLocal = !host || host === "localhost" || host === "127.0.0.1" || window.location.protocol === "file:";
+      const displayHost = isLocal ? FALLBACK_LAN_IP : host;
+      serverIpEl.textContent = "Server: " + displayHost + ":" + port;
+    }
+
+    function applyMobileMode(isMobile, dispatchEvent) {
+      mobileToggle.checked = isMobile;
+      document.body.classList.toggle("mobile-mode", isMobile);
+      try {
+        localStorage.setItem(MOBILE_KEY, isMobile ? "true" : "false");
+      } catch (err) {}
+      if (dispatchEvent) {
+        window.dispatchEvent(new CustomEvent("mobileviewchange", { detail: { mobile: isMobile, width: 480, height: 800 } }));
+      }
+    }
+
+    function refreshMarkUI() {
+      const existingFiles = new Set(availableSketches.map((s) => s.file));
+      for (const f of Array.from(markedSet)) {
+        if (!existingFiles.has(f)) markedSet.delete(f);
+      }
+      saveMarks();
+
+      Array.from(selectEl.options).forEach((opt) => {
+        const entry = availableSketches.find((s) => s.file === opt.value);
+        if (!entry) return;
+        const prefix = markedSet.has(entry.file) ? "[DEL] " : "";
+        opt.textContent = prefix + entry.id + " · " + entry.title;
+      });
+
+      const isCurrentMarked = markedSet.has(currentFile);
+      markBtn.classList.toggle("active", isCurrentMarked);
+      markBtn.textContent = isCurrentMarked ? "Unmark Deletion" : "Mark for Deletion";
+      copyRmBtn.textContent = "Copy rm (" + markedSet.size + ")";
+    }
+
+    function goToSketch(filename) {
+      const params = new URLSearchParams(window.location.search);
+      params.set("sketch", filename);
+      window.location.search = params.toString();
+    }
+
+    async function filterExistingSketches() {
+      if (window.location.protocol === "file:") {
+        return SKETCHES.slice();
+      }
+      const checks = await Promise.all(
+        SKETCHES.map(async (s) => {
+          try {
+            const res = await fetch(s.file + "?v=" + Date.now(), { method: "HEAD", cache: "no-store" });
+            return res.ok ? s : null;
+          } catch (err) {
+            return null;
+          }
+        })
+      );
+      return checks.filter(Boolean);
+    }
+
+    function loadActiveSketch(filename) {
+      currentFile = filename;
+      const scriptEl = document.createElement("script");
+      scriptEl.src = currentFile + "?v=" + Date.now();
+      scriptEl.defer = false;
+      scriptEl.onload = () => {
+        if (window.p5 && typeof window.setup === "function" && !window.p5.instance) {
+          new p5();
+        }
+        const host = document.getElementById("canvasHost");
+        const waitAndMove = () => {
+          const canvasEl = document.querySelector("canvas");
+          if (canvasEl && host && canvasEl.parentElement !== host) {
+            host.appendChild(canvasEl);
+          }
+        };
+        setTimeout(waitAndMove, 50);
+      };
+      document.body.appendChild(scriptEl);
+    }
+
+    // Video Recording (WebM via MediaRecorder)
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recFrameCount = 0;
+    let recFrameRaf = null;
+    let lastWebmName = "sketch-recording.webm";
+
+    function stopRecording() {
+      if (recFrameRaf !== null) {
+        cancelAnimationFrame(recFrameRaf);
+        recFrameRaf = null;
+      }
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+      recordBtn.classList.remove("recording");
+      recordBtn.textContent = "Start Recording";
+    }
+
+    function startRecording() {
+      const canvasEl = document.querySelector("canvas");
+      if (!canvasEl || typeof canvasEl.captureStream !== "function" || typeof MediaRecorder === "undefined") {
+        recStatusEl.textContent = "Recording unsupported";
+        return;
+      }
+      const stream = canvasEl.captureStream(30);
+      const mimeCandidates = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+      const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+      recordedChunks = [];
+      recFrameCount = 0;
+      const maxFrames = Number(window.__CC_MAX_FRAMES || 0);
+
+      try {
+        mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      } catch (err) {
+        recStatusEl.textContent = "Recorder error";
+        return;
+      }
+
+      const base = currentFile.replace(/\.js$/, "") || "sketch";
+      lastWebmName = base + ".webm";
+
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+      };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: "video/webm" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = lastWebmName;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        recStatusEl.textContent = "Saved " + lastWebmName;
+      };
+
+      mediaRecorder.start(250);
+      recordBtn.classList.add("recording");
+      recordBtn.textContent = "Stop Recording";
+      recStatusEl.textContent = maxFrames > 0 ? "REC 0/" + maxFrames : "REC...";
+
+      const tick = () => {
+        if (!mediaRecorder || mediaRecorder.state === "inactive") return;
+        recFrameCount += 1;
+        recStatusEl.textContent = maxFrames > 0 ? "REC " + recFrameCount + "/" + maxFrames : "REC " + recFrameCount;
+        if (maxFrames > 0 && recFrameCount >= maxFrames) {
+          stopRecording();
+          return;
+        }
+        recFrameRaf = requestAnimationFrame(tick);
+      };
+      recFrameRaf = requestAnimationFrame(tick);
+    }
+
+    function showFfmpegCommand() {
+      const mp4Name = lastWebmName.replace(/\.webm$/, ".mp4");
+      const cmd = 'ffmpeg -i "' + lastWebmName + '" -c:v libx264 -pix_fmt yuv420p -movflags +faststart "' + mp4Name + '"';
+      ffmpegCmdEl.textContent = cmd;
+      ffmpegBox.classList.add("show");
+    }
+
+    // Wire events
+    selectEl.addEventListener("change", () => {
+      if (selectEl.value) goToSketch(selectEl.value);
+    });
+
+    markBtn.addEventListener("click", () => {
+      if (!currentFile) return;
+      if (markedSet.has(currentFile)) {
+        markedSet.delete(currentFile);
+      } else {
+        markedSet.add(currentFile);
+      }
+      refreshMarkUI();
+    });
+
+    markNextBtn.addEventListener("click", () => {
+      if (!currentFile) return;
+      markedSet.add(currentFile);
+      saveMarks();
+      const idx = availableSketches.findIndex((s) => s.file === currentFile);
+      const next = availableSketches[(idx + 1) % availableSketches.length];
+      if (next) goToSketch(next.file);
+    });
+
+    copyRmBtn.addEventListener("click", async () => {
+      const files = Array.from(markedSet);
+      if (files.length === 0) return;
+      const cmd = "rm " + files.map((f) => '"' + f + '"').join(" ");
+      try {
+        await navigator.clipboard.writeText(cmd);
+        recStatusEl.textContent = "Copied rm (" + files.length + ")";
+      } catch (err) {
+        prompt("Copy rm command:", cmd);
+      }
+    });
+
+    clearMarksBtn.addEventListener("click", () => {
+      markedSet.clear();
+      refreshMarkUI();
+    });
+
+    mobileToggle.addEventListener("change", () => {
+      applyMobileMode(mobileToggle.checked, true);
+    });
+
+    recordBtn.addEventListener("click", () => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    });
+
+    mp4Btn.addEventListener("click", showFfmpegCommand);
+
+    copyFfmpegBtn.addEventListener("click", async () => {
+      const cmd = ffmpegCmdEl.textContent || "";
+      if (!cmd) return;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        recStatusEl.textContent = "Copied ffmpeg cmd";
+      } catch (err) {
+        prompt("Copy ffmpeg command:", cmd);
+      }
+    });
+
+    // Boot
+    (async function init() {
+      updateServerIp();
+      loadMarks();
+      const savedMobile = localStorage.getItem(MOBILE_KEY) === "true";
+      applyMobileMode(savedMobile, false);
+
+      availableSketches = await filterExistingSketches();
+      if (availableSketches.length === 0) {
+        recStatusEl.textContent = "No sketch files found";
+        return;
+      }
+
+      availableSketches.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.file;
+        opt.textContent = s.id + " · " + s.title;
+        selectEl.appendChild(opt);
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("sketch");
+      const active = availableSketches.find((s) => s.file === requested) || availableSketches[0];
+      selectEl.value = active.file;
+      loadActiveSketch(active.file);
+      refreshMarkUI();
+    })();
+    })();
+  </script>
+</body>
+</html>
