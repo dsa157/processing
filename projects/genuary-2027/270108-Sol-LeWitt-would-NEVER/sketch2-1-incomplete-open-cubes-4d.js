@@ -1,7 +1,7 @@
 /**
  * Sketch 2-1: Incomplete Open Cubes in 4D
  * Prompt: "Genuary 2027 Day 8: Sol LeWitt would NEVER — Three.js 4D tesseract incomplete open cubes permutation."
- * Version: 2026.12.26.10.55.00
+ * Version: 2026.12.29.15.23.00
  */
 (() => {
   // === PARAMETERS ===
@@ -91,10 +91,21 @@
   let cellSpacingY = CELL_SPACING;
   let currentAspect = 1.0;
 
+  let layoutReady = false;
+
+  function isMobileView() {
+    if (document.body && document.body.dataset && document.body.dataset.mobileView === "true") {
+      return true;
+    }
+    try {
+      return window.localStorage && window.localStorage.getItem("cc_mobile_view") === "true";
+    } catch (err) {
+      return false;
+    }
+  }
+
   function computeSize() {
-    const mobile = document.body.dataset.mobileView === "true" ||
-      localStorage.getItem("cc_mobile_view") === "true";
-    if (mobile) return { w: 480, h: 800 };
+    if (isMobileView()) return { w: 480, h: 800 };
     const availW = Math.max(240, window.innerWidth - PADDING * 2);
     const availH = Math.max(240, window.innerHeight - PADDING * 2);
     const size = Math.min(MAX_WIDTH, MAX_HEIGHT, availW, availH);
@@ -102,8 +113,8 @@
   }
 
   function layoutCubesAndGrid() {
-    if (typeof buildGrid === "function") buildGrid();
-    if (typeof cubeMeshes === "undefined") return;
+    if (!layoutReady) return;
+    buildGrid();
     for (let i = 0; i < cubeMeshes.length; i++) {
       const item = cubeMeshes[i];
       const hx = (item.col - (LATTICE_COLS - 1) / 2) * cellSpacingX;
@@ -150,7 +161,7 @@
     camera.top = viewHalfH;
     camera.bottom = -viewHalfH;
     camera.updateProjectionMatrix();
-    if (typeof sharedUniforms !== "undefined") {
+    if (layoutReady) {
       sharedUniforms.uAspect.value = currentAspect;
     }
     layoutCubesAndGrid();
@@ -462,6 +473,7 @@
       });
     }
   }
+  layoutReady = true;
   resize();
 
   function applyPalette() {
