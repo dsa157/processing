@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Genuary 2027 — Day 12: Infinite Scroll (p5.js)</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
+  <style>
+    :root {
+      --bg: #141416;
+      --surface: #1e1e22;
+      --border: #2f2f36;
+      --text: #ececf1;
+      --muted: #9898a6;
+      --accent: #4f8cff;
+      --danger: #e05252;
+      --success: #3db876;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header, footer {
+      background: var(--surface);
+      border-color: var(--border);
+      padding: 8px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      z-index: 10;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border);
+      justify-content: space-between;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      justify-content: space-between;
+    }
+
+    .group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title {
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    select, button {
+      background: #27272d;
+      color: var(--text);
+      border: 1px solid #3c3c46;
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    select {
+      min-width: 260px;
+      max-width: 440px;
+    }
+
+    button:hover, select:hover {
+      border-color: var(--accent);
+    }
+
+    button.active-del {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+    }
+
+    button.recording {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+    }
+
+    label.toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .ip-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted);
+      background: #141416;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 8px;
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .status.ok {
+      color: var(--success);
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      padding: 0;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    #ffmpeg-box {
+      display: none;
+      background: #141416;
+      border-top: 1px solid var(--border);
+      padding: 8px 14px;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    #ffmpeg-box.visible {
+      display: flex;
+    }
+
+    #ffmpeg-cmd {
+      flex: 1;
+      min-width: 240px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      background: #1e1e22;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="group">
+      <span class="title">Genuary 2027 · Day 12: Infinite Scroll</span>
+      <select id="sketch-select" aria-label="Select sketch"></select>
+    </div>
+    <div class="group">
+      <button id="mark-del-btn" type="button">Mark for Deletion</button>
+      <button id="mark-next-btn" type="button">Mark &amp; Next</button>
+    </div>
+  </header>
+
+  <main id="canvas-host"></main>
+
+  <div id="ffmpeg-box">
+    <span class="status">MP4 Convert command:</span>
+    <input id="ffmpeg-cmd" type="text" readonly>
+    <button id="copy-ffmpeg-btn" type="button">Copy ffmpeg</button>
+    <button id="close-ffmpeg-btn" type="button">Close</button>
+  </div>
+
+  <footer>
+    <div class="group">
+      <label class="toggle">
+        <input id="mobile-view-cb" type="checkbox">
+        <span>Mobile View (450&times;800)</span>
+      </label>
+      <span id="server-ip" class="ip-badge">192.168.30.50:8000</span>
+    </div>
+
+    <div class="group">
+      <button id="record-btn" type="button">Start Recording</button>
+      <button id="convert-mp4-btn" type="button">Convert to MP4</button>
+      <button id="copy-rm-btn" type="button">Copy rm (0)</button>
+      <button id="clear-marks-btn" type="button">Clear Marks</button>
+      <span id="status-msg" class="status">Click canvas to cycle palette</span>
+    </div>
+  </footer>
+
+  <script>
+    const FALLBACK_LAN_IP = "192.168.30.50";
+    const FALLBACK_PORT = "8000";
+    const MOBILE_KEY = "cc_mobile_view";
+    const MARKS_KEY = "cc_del_marks_270112";
+
+    const SKETCHES = [
+      { id: "1-1", title: "Seismograph Strata", file: "sketch1-1-seismograph-strata.js" },
+      { id: "1-2", title: "Player Piano Roll", file: "sketch1-2-player-piano-roll.js" },
+      { id: "1-3", title: "Jacquard Loom Warp & Weft", file: "sketch1-3-jacquard-loom-warp-weft.js" },
+      { id: "1-4", title: "Unending Emakimono Mist", file: "sketch1-4-unending-emakimono-mist.js" },
+      { id: "1-5", title: "Swiss Feed Typography", file: "sketch1-5-swiss-feed-typography.js" },
+      { id: "1-6", title: "Single-Line Guilloche Ribbon", file: "sketch1-6-single-line-guilloche-ribbon.js" },
+      { id: "1-7", title: "Monolith Elevator Blueprint", file: "sketch1-7-monolith-elevator-blueprint.js" },
+      { id: "1-8", title: "Moire Conveyor Gratings", file: "sketch1-8-moire-conveyor-gratings.js" },
+      { id: "1-9", title: "Infinite Core Sample", file: "sketch1-9-infinite-core-sample.js" },
+      { id: "1-10", title: "Sweep-Line Horizon Hulls", file: "sketch1-10-sweep-line-horizon-hulls.js" },
+      { id: "1-11", title: "Zero-Curve Escalator", file: "sketch1-11-zero-curve-escalator.js" },
+      { id: "1-12", title: "Teleprinter Ticker Tape", file: "sketch1-12-teleprinter-ticker-tape.js" },
+      { id: "1-13", title: "Horizontal-Only Topography", file: "sketch1-13-horizontal-only-topography.js" },
+      { id: "1-14", title: "Verlet Hanging Banners", file: "sketch1-14-verlet-hanging-banners.js" },
+      { id: "1-15", title: "Risograph Proof Strip", file: "sketch1-15-risograph-proof-strip.js" },
+      { id: "1-16", title: "Hilbert Conveyor Circuit", file: "sketch1-16-hilbert-conveyor-circuit.js" },
+      { id: "1-17", title: "Chladni Conveyor Plates", file: "sketch1-17-chladni-conveyor-plates.js" },
+      { id: "1-18", title: "No-Overlap Packing River", file: "sketch1-18-no-overlap-packing-river.js" },
+      { id: "1-19", title: "Slit-Scan Pendulum Ribbon", file: "sketch1-19-slit-scan-pendulum-ribbon.js" },
+      { id: "1-20", title: "Islamic Frieze Tessellation", file: "sketch1-20-islamic-frieze-tessellation.js" },
+      { id: "1-21", title: "Mezzotint Scroll of Night", file: "sketch1-21-mezzotint-scroll-of-night.js" },
+      { id: "1-22", title: "MST Subway Schematic", file: "sketch1-22-mst-subway-schematic.js" },
+      { id: "1-23", title: "Diagonal Hatch Rain", file: "sketch1-23-diagonal-hatch-rain.js" },
+      { id: "1-24", title: "Cylindrical Unwrap SDF", file: "sketch1-24-cylindrical-unwrap-sdf.js" },
+      { id: "1-25", title: "Cam-Driven Ribbon Stamp", file: "sketch1-25-cam-driven-ribbon-stamp.js" },
+      { id: "1-26", title: "Photocopy Degradation Feed", file: "sketch1-26-photocopy-degradation-feed.js" }
+    ];
+
+    const selectEl = document.getElementById("sketch-select");
+    const markDelBtn = document.getElementById("mark-del-btn");
+    const markNextBtn = document.getElementById("mark-next-btn");
+    const copyRmBtn = document.getElementById("copy-rm-btn");
+    const clearMarksBtn = document.getElementById("clear-marks-btn");
+    const mobileCb = document.getElementById("mobile-view-cb");
+    const serverIpEl = document.getElementById("server-ip");
+    const recordBtn = document.getElementById("record-btn");
+    const convertBtn = document.getElementById("convert-mp4-btn");
+    const statusMsg = document.getElementById("status-msg");
+    const ffmpegBox = document.getElementById("ffmpeg-box");
+    const ffmpegCmd = document.getElementById("ffmpeg-cmd");
+    const copyFfmpegBtn = document.getElementById("copy-ffmpeg-btn");
+    const closeFfmpegBtn = document.getElementById("close-ffmpeg-btn");
+
+    let availableSketches = [];
+    let currentFile = "";
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let recordFrameCount = 0;
+    let lastWebmFilename = "sketch.webm";
+
+    function setStatus(text, isOk = false) {
+      statusMsg.textContent = text;
+      statusMsg.className = isOk ? "status ok" : "status";
+    }
+
+    function updateServerIp() {
+      const host = window.location.hostname;
+      const port = window.location.port || FALLBACK_PORT;
+      const isLocal = !host || host === "localhost" || host === "127.0.0.1" || window.location.protocol === "file:";
+      const displayHost = isLocal ? FALLBACK_LAN_IP : host;
+      serverIpEl.textContent = displayHost + ":" + port;
+    }
+
+    function loadMarks() {
+      try {
+        const raw = localStorage.getItem(MARKS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? new Set(parsed) : new Set();
+      } catch (e) {
+        return new Set();
+      }
+    }
+
+    function saveMarks(marksSet) {
+      localStorage.setItem(MARKS_KEY, JSON.stringify(Array.from(marksSet)));
+    }
+
+    function pruneMarks(validFiles) {
+      const validSet = new Set(validFiles);
+      const marks = loadMarks();
+      let changed = false;
+      for (const f of Array.from(marks)) {
+        if (!validSet.has(f)) {
+          marks.delete(f);
+          changed = true;
+        }
+      }
+      if (changed) saveMarks(marks);
+      return marks;
+    }
+
+    function renderDropdown(marks) {
+      selectEl.innerHTML = "";
+      for (const s of availableSketches) {
+        const opt = document.createElement("option");
+        opt.value = s.file;
+        const prefix = marks.has(s.file) ? "[DEL] " : "";
+        opt.textContent = prefix + s.id + " — " + s.title;
+        if (s.file === currentFile) opt.selected = true;
+        selectEl.appendChild(opt);
+      }
+      const marked = marks.has(currentFile);
+      markDelBtn.textContent = marked ? "Unmark Deletion" : "Mark for Deletion";
+      markDelBtn.classList.toggle("active-del", marked);
+      copyRmBtn.textContent = "Copy rm (" + marks.size + ")";
+    }
+
+    function navigateToSketch(file) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("sketch", file);
+      window.location.href = url.toString();
+    }
+
+    function toggleCurrentMark() {
+      if (!currentFile) return;
+      const marks = loadMarks();
+      if (marks.has(currentFile)) {
+        marks.delete(currentFile);
+      } else {
+        marks.add(currentFile);
+      }
+      saveMarks(marks);
+      renderDropdown(marks);
+    }
+
+    function markAndNext() {
+      if (!currentFile || availableSketches.length === 0) return;
+      const marks = loadMarks();
+      marks.add(currentFile);
+      saveMarks(marks);
+      const idx = availableSketches.findIndex((s) => s.file === currentFile);
+      const next = availableSketches[(idx + 1) % availableSketches.length];
+      navigateToSketch(next.file);
+    }
+
+    async function copyText(text, label) {
+      try {
+        await navigator.clipboard.writeText(text);
+        setStatus(label, true);
+      } catch (e) {
+        setStatus("Clipboard copy blocked — copy manually");
+      }
+    }
+
+    function findActiveCanvas() {
+      return document.querySelector("canvas");
+    }
+
+    function stopRecording() {
+      if (!isRecording || !mediaRecorder) return;
+      isRecording = false;
+      recordBtn.textContent = "Start Recording";
+      recordBtn.classList.remove("recording");
+      if (mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+    }
+
+    function watchRecordingFrames() {
+      if (!isRecording) return;
+      const maxFrames = Number(window.__CC_MAX_FRAMES || 0);
+      recordFrameCount += 1;
+      if (maxFrames > 0) {
+        setStatus("Recording " + recordFrameCount + "/" + maxFrames + " frames...");
+        if (recordFrameCount >= maxFrames) {
+          stopRecording();
+          return;
+        }
+      } else {
+        setStatus("Recording (" + recordFrameCount + " frames)...");
+      }
+      requestAnimationFrame(watchRecordingFrames);
+    }
+
+    function startRecording() {
+      const canvas = findActiveCanvas();
+      if (!canvas) {
+        setStatus("No canvas found");
+        return;
+      }
+      if (typeof MediaRecorder === "undefined" || !canvas.captureStream) {
+        setStatus("MediaRecorder not supported in this browser");
+        return;
+      }
+      recordedChunks = [];
+      recordFrameCount = 0;
+      const stream = canvas.captureStream(30);
+      const mimeOptions = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+      const mimeType = mimeOptions.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+      mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: "video/webm" });
+        const base = currentFile ? currentFile.replace(/\.js$/, "") : "sketch";
+        lastWebmFilename = base + ".webm";
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = lastWebmFilename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        setStatus("Saved " + lastWebmFilename, true);
+      };
+
+      mediaRecorder.start();
+      isRecording = true;
+      recordBtn.textContent = "Stop Recording";
+      recordBtn.classList.add("recording");
+      requestAnimationFrame(watchRecordingFrames);
+    }
+
+    function loadSketchScript(file) {
+      const scriptEl = document.createElement("script");
+      scriptEl.src = file + "?v=" + Date.now();
+      scriptEl.async = false;
+      scriptEl.onload = () => {
+        if (window.__CC_RECORD_VIDEO === true) {
+          setTimeout(() => startRecording(), 300);
+        }
+      };
+      scriptEl.onerror = () => setStatus("Failed to load " + file);
+      document.body.appendChild(scriptEl);
+    }
+
+    async function filterExistingSketches() {
+      const checks = await Promise.all(
+        SKETCHES.map(async (s) => {
+          try {
+            const res = await fetch(s.file + "?v=" + Date.now(), { method: "HEAD", cache: "no-store" });
+            return res.ok ? s : null;
+          } catch (e) {
+            return s;
+          }
+        })
+      );
+      return checks.filter(Boolean);
+    }
+
+    function wireControls() {
+      selectEl.addEventListener("change", () => navigateToSketch(selectEl.value));
+      markDelBtn.addEventListener("click", toggleCurrentMark);
+      markNextBtn.addEventListener("click", markAndNext);
+
+      copyRmBtn.addEventListener("click", () => {
+        const marks = loadMarks();
+        if (marks.size === 0) {
+          setStatus("No files marked for deletion");
+          return;
+        }
+        const cmd = "rm " + Array.from(marks).map((f) => '"' + f + '"').join(" ");
+        copyText(cmd, "Copied rm command (" + marks.size + " files)");
+      });
+
+      clearMarksBtn.addEventListener("click", () => {
+        saveMarks(new Set());
+        renderDropdown(new Set());
+        setStatus("Cleared deletion marks", true);
+      });
+
+      mobileCb.checked = localStorage.getItem(MOBILE_KEY) === "true";
+      mobileCb.addEventListener("change", () => {
+        localStorage.setItem(MOBILE_KEY, mobileCb.checked ? "true" : "false");
+        window.dispatchEvent(new Event("mobileviewchange"));
+        setStatus(mobileCb.checked ? "Mobile view 450x800" : "Desktop view");
+      });
+
+      recordBtn.addEventListener("click", () => {
+        if (isRecording) stopRecording();
+        else startRecording();
+      });
+
+      convertBtn.addEventListener("click", () => {
+        const mp4 = lastWebmFilename.replace(/\.webm$/, ".mp4");
+        ffmpegCmd.value = 'ffmpeg -i "' + lastWebmFilename + '" -c:v libx264 -pix_fmt yuv420p "' + mp4 + '"';
+        ffmpegBox.classList.add("visible");
+      });
+
+      copyFfmpegBtn.addEventListener("click", () => copyText(ffmpegCmd.value, "Copied ffmpeg command"));
+      closeFfmpegBtn.addEventListener("click", () => ffmpegBox.classList.remove("visible"));
+    }
+
+    async function init() {
+      updateServerIp();
+      wireControls();
+
+      availableSketches = await filterExistingSketches();
+      if (availableSketches.length === 0) {
+        setStatus("No sketch files found");
+        return;
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("sketch");
+      const found = availableSketches.find((s) => s.file === requested);
+      currentFile = found ? found.file : availableSketches[0].file;
+
+      const marks = pruneMarks(availableSketches.map((s) => s.file));
+      renderDropdown(marks);
+      loadSketchScript(currentFile);
+    }
+
+    init();
+  </script>
+</body>
+</html>
