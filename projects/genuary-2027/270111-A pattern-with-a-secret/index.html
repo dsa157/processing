@@ -319,6 +319,7 @@
         cancelAnimationFrame(recFrameRaf);
         recFrameRaf = null;
       }
+      window.__CC_ON_FRAME = null;
       if (mediaRecorder && mediaRecorder.state !== "inactive") {
         mediaRecorder.stop();
       }
@@ -372,8 +373,20 @@
       recordBtn.textContent = "Stop Recording";
       recStatusEl.textContent = maxFrames > 0 ? "REC 0/" + maxFrames : "REC...";
 
-      const tick = () => {
+      let usingSketchFrameHook = false;
+      window.__CC_ON_FRAME = () => {
         if (!mediaRecorder || mediaRecorder.state === "inactive") return;
+        usingSketchFrameHook = true;
+        recFrameCount += 1;
+        recStatusEl.textContent = maxFrames > 0 ? "REC " + recFrameCount + "/" + maxFrames : "REC " + recFrameCount;
+        if (maxFrames > 0 && recFrameCount >= maxFrames) {
+          stopRecording();
+        }
+      };
+
+      // Fallback only for sketches that do not call window.__CC_ON_FRAME()
+      const tick = () => {
+        if (!mediaRecorder || mediaRecorder.state === "inactive" || usingSketchFrameHook) return;
         recFrameCount += 1;
         recStatusEl.textContent = maxFrames > 0 ? "REC " + recFrameCount + "/" + maxFrames : "REC " + recFrameCount;
         if (maxFrames > 0 && recFrameCount >= maxFrames) {
@@ -382,7 +395,11 @@
         }
         recFrameRaf = requestAnimationFrame(tick);
       };
-      recFrameRaf = requestAnimationFrame(tick);
+      setTimeout(() => {
+        if (!usingSketchFrameHook && mediaRecorder && mediaRecorder.state !== "inactive") {
+          recFrameRaf = requestAnimationFrame(tick);
+        }
+      }, 250);
     }
 
     function showFfmpegCommand() {

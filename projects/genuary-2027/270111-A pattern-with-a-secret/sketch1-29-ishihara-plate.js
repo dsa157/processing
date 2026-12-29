@@ -1,5 +1,5 @@
 /**
- * 1-29: Ishihara Dot Plate ("ARE YOU COLOR BLIND?")
+ * 1-29: Ishihara Dot Plate
  * Genuary 2029 - Day 11: A pattern with a hidden secret.
  *
  * Dynamic generative Ishihara-style pseudoisochromatic field filling the
@@ -8,9 +8,9 @@
  * Foreground and background dots share similar brightness ranges while differing
  * subtly in hue confusion pairs (plus slight breathing luminance/radius wave
  * motion). Hovering or pressing adds a gentle optical reveal shimmer; clicking
- * the canvas cycles through all 7 palettes.
+ * the canvas cycles through all palettes.
  *
- * Version: 2026.12.28.15.45.00
+ * Version: 2026.12.29.15.30.00
  */
 
 // --- Top-Level Parameters (with original defaults) ---
@@ -58,6 +58,7 @@ const CYCLE_FRAMES = Math.max(
   Math.round((ANIMATE_DURATION_SEC + REST_DURATION_SEC + REVEAL_DURATION_SEC) * ANIMATION_SPEED)
 ); // computed seamless loop length (frames)
 const MAX_FRAMES = CYCLE_FRAMES; // default: 900 (locked to 1 exact seamless cycle; set 0 for unlimited)
+const AUTO_CYCLE_PALETTE = true; // default: true (advance to next palette after each completed cycle)
 const GRID_DIVISIONS = 8; // default: 8
 const SPATIAL_CELL_SIZE = 7; // default: 7
 const TWO_PI_VAL = 6.2831853; // default: 2 * PI
@@ -110,6 +111,7 @@ let originX = PADDING;
 let originY = PADDING;
 let revealMix = 0;
 let cycleStartFrame = 1;
+let lastCycleIndex = 0;
 let mediaRecorder = null;
 let recordedChunks = [];
 
@@ -132,12 +134,21 @@ function hexToRgbTuple(hex) {
   ];
 }
 
+function readMobilePreference() {
+  try {
+    return (
+      typeof window !== "undefined" &&
+      window.localStorage &&
+      window.localStorage.getItem("cc_mobile_view") === "true"
+    );
+  } catch (err) {
+    return false;
+  }
+}
+
 function computeCanvasSize(forceMobile) {
   const isMobile =
-    typeof forceMobile === "boolean"
-      ? forceMobile
-      : typeof localStorage !== "undefined" &&
-      localStorage.getItem("cc_mobile_view") === "true";
+    typeof forceMobile === "boolean" ? forceMobile : readMobilePreference();
   if (isMobile) {
     return { w: MOBILE_WIDTH, h: MOBILE_HEIGHT };
   }
@@ -323,6 +334,7 @@ function setup() {
   window.__CC_MAX_FRAMES = MAX_FRAMES;
   window.__CC_RESET_CYCLE = () => {
     cycleStartFrame = frameCount;
+    lastCycleIndex = 0;
   };
 
   buildMask();
@@ -339,6 +351,14 @@ function setup() {
 }
 
 function draw() {
+  const elapsedFrames = Math.max(0, frameCount - cycleStartFrame);
+  const cycleIndex = Math.floor(elapsedFrames / CYCLE_FRAMES);
+  if (AUTO_CYCLE_PALETTE && cycleIndex > lastCycleIndex) {
+    activePaletteIndex = (activePaletteIndex + 1) % PALETTES.length;
+    lastCycleIndex = cycleIndex;
+  }
+  const cyclePos = elapsedFrames % CYCLE_FRAMES;
+
   const pal = PALETTES[activePaletteIndex];
   const rawBg = hexToRgbTuple(pal.bg);
   const bgCol = INVERT_BG
@@ -352,8 +372,6 @@ function draw() {
   const cycleFrames = animFrames + restFrames + revealFrames;
   const chaosEaseFrames = Math.max(1, Math.min(CHAOS_EASE_SEC * ANIMATION_SPEED, animFrames * 0.5));
   const revealEaseFrames = Math.max(1, Math.min(REVEAL_EASE_SEC * ANIMATION_SPEED, revealFrames * 0.5 || 1));
-  const elapsedFrames = Math.max(0, frameCount - cycleStartFrame);
-  const cyclePos = elapsedFrames % CYCLE_FRAMES;
 
   let chaosFactor = 0;
   let targetReveal = 0;
@@ -449,6 +467,10 @@ function draw() {
       line(originX + g * stepX, originY, originX + g * stepX, originY + innerH);
       line(originX, originY + g * stepY, originX + innerW, originY + g * stepY);
     }
+  }
+
+  if (typeof window.__CC_ON_FRAME === "function") {
+    window.__CC_ON_FRAME();
   }
 
   if (SAVE_FRAMES) {
