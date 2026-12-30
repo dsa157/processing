@@ -35,6 +35,8 @@ let KNOT_INDEX = 0; // default: 0
 let AUTO_MORPH = true; // default: true (toggle with M)
 const KNOT_HOLD_FRAMES = 90; // default: 150 (frames held before morphing)
 const KNOT_MORPH_FRAMES = 90; // default: 90 (frames spent morphing to next preset)
+const ROT_TURNS_PER_CYCLE = 2; // default: 2 (even integer so rot*0.5 also loops cleanly)
+const CHASE_LAPS_PER_CYCLE = 6; // default: 6 (exact spark laps per full cycle)
 const GLOW_LEVELS = [0.65, 1.0, 1.45]; // default: [0.65, 1.0, 1.45]
 let GLOW_INDEX = 1; // default: 1
 let CHASE_SPEED = 0.011; // default: 0.011
@@ -78,10 +80,13 @@ const PALETTES = [
 // --- Runtime State ---
 let phase = 0;
 let chaseU = 0;
+let cycleFrame = 0;
 let holdTimer = 0;
 let isMorphing = false;
 let morphProgress = 0;
 let targetKnotIndex = 1 % KNOT_PRESETS.length;
+let activePalIndex = PALETTE_INDEX;
+let targetPalIndex = (PALETTE_INDEX + 1) % PALETTES.length;
 let isDragging = false;
 let dragStartX = 0;
 let dragStartY = 0;
@@ -106,14 +111,37 @@ function getTargetSize() {
   };
 }
 
-function getPal() {
-  const raw = PALETTES[PALETTE_INDEX % PALETTES.length];
+function rgbToHex(rgb) {
+  const toH = (v) => constrain(Math.round(v), 0, 255).toString(16).padStart(2, "0");
+  return "#" + toH(rgb[0]) + toH(rgb[1]) + toH(rgb[2]);
+}
+
+function getPalObject(idx) {
+  const raw = PALETTES[idx % PALETTES.length];
   return {
     bg: INVERT_BG ? raw[4] : raw[0],
     a: INVERT_BG ? raw[2] : raw[1],
     b: INVERT_BG ? raw[0] : raw[2],
     acc: INVERT_BG ? raw[3] : raw[3],
     hi: INVERT_BG ? raw[0] : raw[4]
+  };
+}
+
+function lerpHex(h1, h2, k) {
+  return rgbToHex(mixRgb(hexRgb(h1), hexRgb(h2), k));
+}
+
+function getPal() {
+  const pA = getPalObject(isMorphing ? activePalIndex : PALETTE_INDEX);
+  if (!isMorphing) return pA;
+  const pB = getPalObject(targetPalIndex);
+  const k = morphProgress * morphProgress * (3 - 2 * morphProgress);
+  return {
+    bg: lerpHex(pA.bg, pB.bg, k),
+    a: lerpHex(pA.a, pB.a, k),
+    b: lerpHex(pA.b, pB.b, k),
+    acc: lerpHex(pA.acc, pB.acc, k),
+    hi: lerpHex(pA.hi, pB.hi, k)
   };
 }
 
@@ -252,8 +280,16 @@ function knotPoint(u) {
 function startKnotMorph() {
   if (isMorphing) {
     KNOT_INDEX = targetKnotIndex;
+    PALETTE_INDEX = targetPalIndex;
   }
+  activePalIndex = PALETTE_INDEX;
   targetKnotIndex = (KNOT_INDEX + 1) % KNOT_PRESETS.length;
+  // Tie palette seamlessly back to INIT_PARAMS.paletteIndex at the end of the knot cycle
+  if (targetKnotIndex === INIT_PARAMS.knotIndex) {
+    targetPalIndex = INIT_PARAMS.paletteIndex;
+  } else {
+    targetPalIndex = (INIT_PARAMS.paletteIndex + targetKnotIndex) % PALETTES.length;
+  }
   isMorphing = true;
   morphProgress = 0;
   holdTimer = 0;
@@ -380,15 +416,29 @@ function drawSingleUnbrokenKnot(pal, glow) {
 }
 
 function draw() {
+  const totalCycleFrames = KNOT_PRESETS.length * (KNOT_HOLD_FRAMES + KNOT_MORPH_FRAMES);
+
   if (!IS_PAUSED) {
-    phase += 0.016;
-    chaseU = (((chaseU + CHASE_SPEED) % 1) + 1) % 1;
+    if (AUTO_MORPH) {
+      cycleFrame = (cycleFrame + 1) % totalCycleFrames;
+      // Exact integer turns (rot*0.5 also hits exact 2*PI!) & exact spark laps
+      phase = ((cycleFrame / totalCycleFrames) * TWO_PI * ROT_TURNS_PER_CYCLE) / 0.18;
+      chaseU = ((cycleFrame / totalCycleFrames) * CHASE_LAPS_PER_CYCLE) % 1;
+    } else {
+      phase += 0.016;
+      chaseU = (((chaseU + CHASE_SPEED) % 1) + 1) % 1;
+    }
 
     if (isMorphing) {
       morphProgress += 1 / Math.max(1, KNOT_MORPH_FRAMES);
       if (morphProgress >= 1) {
         KNOT_INDEX = targetKnotIndex;
+        PALETTE_INDEX = targetPalIndex;
+        activePalIndex = PALETTE_INDEX;
         targetKnotIndex = (KNOT_INDEX + 1) % KNOT_PRESETS.length;
+        targetPalIndex = targetKnotIndex === INIT_PARAMS.knotIndex
+          ? INIT_PARAMS.paletteIndex
+          : (INIT_PARAMS.paletteIndex + targetKnotIndex) % PALETTES.length;
         isMorphing = false;
         morphProgress = 0;
         holdTimer = 0;
@@ -553,10 +603,17 @@ function keyPressed() {
     IS_PAUSED = INIT_PARAMS.isPaused;
     PALETTE_INDEX = INIT_PARAMS.paletteIndex;
     INVERT_BG = INIT_PARAMS.invertBg;
+    cycleFrame = 0;
+    phase = 0;
+    chaseU = 0;
     isMorphing = false;
     morphProgress = 0;
     holdTimer = 0;
+    activePalIndex = PALETTE_INDEX;
     targetKnotIndex = (KNOT_INDEX + 1) % KNOT_PRESETS.length;
+    targetPalIndex = targetKnotIndex === INIT_PARAMS.knotIndex
+      ? INIT_PARAMS.paletteIndex
+      : (INIT_PARAMS.paletteIndex + targetKnotIndex) % PALETTES.length;
   }
 
   if (typeof redraw === "function" && !isLooping()) redraw();
