@@ -4,7 +4,7 @@
  * Rotating eccentric cams and articulated linkage arms sit on the left edge,
  * stamping overlapping multi-nib ink ribbons onto a rightward-scrolling
  * palimpsest buffer that never clears previous marks.
- * Version: 2026.12.29.16.33.00
+ * Version: 2026.12.30.10.39.00
  */
 
 // --- Determinism ---
@@ -15,11 +15,12 @@ let MAX_WIDTH = 800; // Default: 800 | Maximum desktop canvas width in px
 let MAX_HEIGHT = 800; // Default: 800 | Maximum desktop canvas height in px
 let MOBILE_WIDTH = 450; // Default: 450 | Canvas width when Mobile View is enabled in index.html
 let MOBILE_HEIGHT = 800; // Default: 800 | Canvas height when Mobile View is enabled in index.html
-let PADDING = 10; // Default: 40 | Outer margin (px) between canvas edge and scrolling vellum area
+let PADDING = 0; // Default: 40 | Outer margin (px) between canvas edge and scrolling vellum area
 let SHOW_PADDING_BORDER = false; // Default: true | Toggle hairline border around the padded vellum area
 let INVERT_BG = false; // Default: false | Swap palette background and primary ink colors
 let SHOW_MECHANISM = true; // Default: true | Show/hide the rotating cams, linkage arms, and nib overlay
 let SHOW_VELLUM_RULES = false; // Default: false | Show/hide the faint horizontal ruling lines across the scrolling vellum
+let SHOW_HELP = false; // Default: false | Toggle keyboard shortcut help menu overlay (press H)
 
 // --- Animation & Export ---
 let MAX_FRAMES = 900; // Default: 900 | Stop frame-saving / recording after N frames (0 = unlimited)
@@ -47,6 +48,20 @@ let INK_ALPHA = 175; // Default: 175 | Ink opacity (0–255) for colored palette
 let PREFILL_COLS = 220; // Default: 220 | Scroll steps pre-rendered on init so frame 1 is already populated
 let FRAME_RULE_ALPHA = 95; // Default: 95 | Opacity (0–255) of the hairline border when SHOW_PADDING_BORDER is true
 
+// --- Keyboard Shortcut Bounds & Steps ---
+let CAM_PAIR_MIN = 1; // Default: 1 | Minimum cam pair count via keyboard shortcuts
+let CAM_PAIR_MAX = 8; // Default: 8 | Maximum cam pair count via keyboard shortcuts
+let NIB_MIN = 1; // Default: 1 | Minimum ink nib count via keyboard shortcuts
+let NIB_MAX = 10; // Default: 10 | Maximum ink nib count via keyboard shortcuts
+let FEED_SPEED_MIN = 1; // Default: 1 | Minimum paper scroll speed (px/frame)
+let FEED_SPEED_MAX = 10; // Default: 10 | Maximum paper scroll speed (px/frame)
+let CAM_SPEED_STEP = 0.01; // Default: 0.01 | Increment applied to CAM_SPEED_MIN/MAX per keypress
+let CAM_SPEED_FLOOR = 0.01; // Default: 0.01 | Lowest allowed CAM_SPEED_MIN via shortcut
+let CAM_SPEED_CEIL = 0.30; // Default: 0.30 | Highest allowed CAM_SPEED_MAX via shortcut
+let ECCENTRIC_STEP = 0.05; // Default: 0.05 | Increment applied to CAM_A/B_ECCENTRIC per keypress
+let ECCENTRIC_MIN = 0.10; // Default: 0.10 | Minimum eccentricity ratio via shortcut
+let ECCENTRIC_MAX = 1.00; // Default: 1.00 | Maximum eccentricity ratio via shortcut
+
 // --- Palettes (5 Kuler-inspired, 1 Grayscale, 1 Pure B&W) ---
 const PALETTES = [
   // 0: Kuler - Drafting Vellum & Vermilion
@@ -67,6 +82,16 @@ const PALETTES = [
 let PALETTE_INDEX = 0; // Default: 0 | Active palette index (0–6); click canvas to cycle at runtime
 
 // --- Internal State ---
+const DEFAULT_PARAMS = {
+  CAM_PAIR_COUNT,
+  NIB_COUNT,
+  PALETTE_INDEX,
+  CAM_SPEED_MIN,
+  CAM_SPEED_MAX,
+  FEED_SPEED,
+  CAM_A_ECCENTRIC,
+  CAM_B_ECCENTRIC
+};
 let paperBuffer;
 let innerW = 0;
 let innerH = 0;
@@ -388,6 +413,86 @@ function drawMechanismOverlay(pal) {
   pop();
 }
 
+function drawHelpOverlay(pal) {
+  const inkC = color(pal.ink);
+  const bgC = color(pal.bg);
+
+  push();
+  textFont("monospace");
+  textAlign(LEFT, TOP);
+
+  if (!SHOW_HELP) {
+    const hint = "H: Help";
+    textSize(11);
+    const padX = 8;
+    const tw = textWidth(hint);
+    const bx = width - tw - padX * 2 - 12;
+    const by = height - 28;
+    noStroke();
+    fill(red(bgC), green(bgC), blue(bgC), 190);
+    rect(bx, by, tw + padX * 2, 20, 4);
+    fill(red(inkC), green(inkC), blue(inkC), 170);
+    text(hint, bx + padX, by + 5);
+    pop();
+    return;
+  }
+
+  const rows = [
+    ["H", "Toggle this help menu"],
+    ["[ / ]  or  1–6", "Cam pairs: " + CAM_PAIR_COUNT],
+    ["n / N", "Nib count (- / +): " + NIB_COUNT],
+    ["p / P", "Palette (next / prev): " + PALETTE_INDEX],
+    ["s / S", "Cam speed (- / +): " + nf(CAM_SPEED_MIN, 1, 3) + "–" + nf(CAM_SPEED_MAX, 1, 3)],
+    ["f / F", "Feed speed (- / +): " + FEED_SPEED + " px/f"],
+    ["e / E", "Eccentricity (- / +): " + nf(CAM_A_ECCENTRIC, 1, 2) + " / " + nf(CAM_B_ECCENTRIC, 1, 2)],
+    ["r / R", "Reset to default params"]
+  ];
+
+  const boxW = min(width - 32, 392);
+  const lineH = 20;
+  const headerH = 28;
+  const padX = 14;
+  const padY = 12;
+  const boxH = headerH + rows.length * lineH + padY * 2;
+  const bx = (width - boxW) * 0.5;
+  const by = (height - boxH) * 0.5;
+
+  // Translucent card matching active palette
+  fill(red(bgC), green(bgC), blue(bgC), 235);
+  stroke(red(inkC), green(inkC), blue(inkC), 150);
+  strokeWeight(1.2);
+  rect(bx, by, boxW, boxH, 6);
+
+  // Title
+  noStroke();
+  fill(pal.ink);
+  textSize(13);
+  textStyle(BOLD);
+  text("Keyboard Shortcuts  (H to close)", bx + padX, by + padY);
+
+  // Divider
+  stroke(red(inkC), green(inkC), blue(inkC), 70);
+  strokeWeight(1);
+  line(bx + padX, by + padY + 20, bx + boxW - padX, by + padY + 20);
+
+  // Shortcut rows
+  noStroke();
+  textSize(11.5);
+  const keyColW = 112;
+  for (let i = 0; i < rows.length; i++) {
+    const ry = by + padY + headerH + i * lineH;
+    fill(pal.accents[i % pal.accents.length]);
+    textStyle(BOLD);
+    text(rows[i][0], bx + padX, ry);
+
+    fill(pal.ink);
+    textStyle(NORMAL);
+    text(rows[i][1], bx + padX + keyColW, ry);
+  }
+
+  pop();
+}
+
 function draw() {
   const pal = getPaletteColors();
   background(pal.bg);
@@ -411,11 +516,119 @@ function draw() {
     rect(PADDING, PADDING, innerW, innerH);
   }
 
+  // Help menu overlay (or subtle corner hint)
+  drawHelpOverlay(pal);
+
   if (SAVE_FRAMES) {
     saveCanvas("frames/" + nf(frameCount, 4), "png");
     if (MAX_FRAMES > 0 && frameCount >= MAX_FRAMES) {
       noLoop();
     }
+  }
+}
+
+function keyPressed(event) {
+  if (event && event.target) {
+    const tag = event.target.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  }
+
+  if (key === "h" || key === "H") {
+    SHOW_HELP = !SHOW_HELP;
+    return false;
+  }
+
+  // Cam pairs: [ / ] or direct 1–6
+  if (key === "[") {
+    CAM_PAIR_COUNT = max(CAM_PAIR_MIN, CAM_PAIR_COUNT - 1);
+    initSketch();
+    return false;
+  }
+  if (key === "]") {
+    CAM_PAIR_COUNT = min(CAM_PAIR_MAX, CAM_PAIR_COUNT + 1);
+    initSketch();
+    return false;
+  }
+  if (key >= "1" && key <= "6") {
+    CAM_PAIR_COUNT = constrain(int(key), CAM_PAIR_MIN, CAM_PAIR_MAX);
+    initSketch();
+    return false;
+  }
+
+  // Nib count: n (-1) / N (+1)
+  if (key === "n") {
+    NIB_COUNT = max(NIB_MIN, NIB_COUNT - 1);
+    initSketch();
+    return false;
+  }
+  if (key === "N") {
+    NIB_COUNT = min(NIB_MAX, NIB_COUNT + 1);
+    initSketch();
+    return false;
+  }
+
+  // Color palette: p (next) / P (prev)
+  if (key === "p") {
+    PALETTE_INDEX = (PALETTE_INDEX + 1) % PALETTES.length;
+    onPaletteChange();
+    return false;
+  }
+  if (key === "P") {
+    PALETTE_INDEX = (PALETTE_INDEX - 1 + PALETTES.length) % PALETTES.length;
+    onPaletteChange();
+    return false;
+  }
+
+  // Cam angular speed range: s (slower) / S (faster)
+  if (key === "s") {
+    CAM_SPEED_MIN = max(CAM_SPEED_FLOOR, round((CAM_SPEED_MIN - CAM_SPEED_STEP) * 1000) / 1000);
+    CAM_SPEED_MAX = max(CAM_SPEED_MIN + CAM_SPEED_MIN_DIFF, round((CAM_SPEED_MAX - CAM_SPEED_STEP) * 1000) / 1000);
+    initSketch();
+    return false;
+  }
+  if (key === "S") {
+    CAM_SPEED_MAX = min(CAM_SPEED_CEIL, round((CAM_SPEED_MAX + CAM_SPEED_STEP) * 1000) / 1000);
+    CAM_SPEED_MIN = min(CAM_SPEED_MAX - CAM_SPEED_MIN_DIFF, round((CAM_SPEED_MIN + CAM_SPEED_STEP) * 1000) / 1000);
+    initSketch();
+    return false;
+  }
+
+  // Paper feed scroll speed: f (slower) / F (faster)
+  if (key === "f") {
+    FEED_SPEED = max(FEED_SPEED_MIN, FEED_SPEED - 1);
+    return false;
+  }
+  if (key === "F") {
+    FEED_SPEED = min(FEED_SPEED_MAX, FEED_SPEED + 1);
+    return false;
+  }
+
+  // Eccentricity: e (decrease) / E (increase)
+  if (key === "e") {
+    CAM_A_ECCENTRIC = max(ECCENTRIC_MIN, round((CAM_A_ECCENTRIC - ECCENTRIC_STEP) * 100) / 100);
+    CAM_B_ECCENTRIC = max(ECCENTRIC_MIN, round((CAM_B_ECCENTRIC - ECCENTRIC_STEP) * 100) / 100);
+    initSketch();
+    return false;
+  }
+  if (key === "E") {
+    CAM_A_ECCENTRIC = min(ECCENTRIC_MAX, round((CAM_A_ECCENTRIC + ECCENTRIC_STEP) * 100) / 100);
+    CAM_B_ECCENTRIC = min(ECCENTRIC_MAX, round((CAM_B_ECCENTRIC + ECCENTRIC_STEP) * 100) / 100);
+    initSketch();
+    return false;
+  }
+
+  // Reset shortcut-adjustable params to defaults
+  if (key === "r" || key === "R") {
+    CAM_PAIR_COUNT = DEFAULT_PARAMS.CAM_PAIR_COUNT;
+    NIB_COUNT = DEFAULT_PARAMS.NIB_COUNT;
+    PALETTE_INDEX = DEFAULT_PARAMS.PALETTE_INDEX;
+    CAM_SPEED_MIN = DEFAULT_PARAMS.CAM_SPEED_MIN;
+    CAM_SPEED_MAX = DEFAULT_PARAMS.CAM_SPEED_MAX;
+    FEED_SPEED = DEFAULT_PARAMS.FEED_SPEED;
+    CAM_A_ECCENTRIC = DEFAULT_PARAMS.CAM_A_ECCENTRIC;
+    CAM_B_ECCENTRIC = DEFAULT_PARAMS.CAM_B_ECCENTRIC;
+    initSketch();
+    return false;
   }
 }
 
